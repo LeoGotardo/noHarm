@@ -31,8 +31,9 @@ No lint script. Open `http://localhost:5173` after `npm run dev`.
 
 `.github/workflows/security.yml` runs `npm audit` (production dependencies fail
 the build), `pip-audit` for `backend/` and gitleaks over the whole history on
-every push, pull request and Monday; `.github/dependabot.yml` opens weekly update PRs (the Capacitor CLI is
-held below v8, which needs Node 22). `pre-commit install` enables the same
+every push, pull request and Monday; `.github/dependabot.yml` opens weekly update PRs (every `@capacitor/*`
+major is held: it is a native migration, done deliberately; `httpx` is held
+while `firebase-admin` pins it). `pre-commit install` enables the same
 gitleaks check before each commit (`.pre-commit-config.yaml`).
 
 `.github/workflows/tests.yml` runs the backend suite, the e2e suite and a build

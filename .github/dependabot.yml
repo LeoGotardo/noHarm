@@ -16,9 +16,11 @@ updates:
       dev-tooling:
         dependency-type: development
     ignore:
-      # The CLI's v8 needs Node 22; the documented APK build runs on Node 20.
-      # Move both together, deliberately.
-      - dependency-name: "@capacitor/cli"
+      # A Capacitor major is a native migration (Gradle, SDK levels, the
+      # generated android/ project) checked on a device, never a weekly bump.
+      # The CLI is still on 7 (its 9 needs Node 24) while core and the plugins
+      # are on 8. Move all of them together, deliberately.
+      - dependency-name: "@capacitor/*"
         update-types: ["version-update:semver-major"]
       # @capacitor-firebase/authentication declares a peer of firebase ^12, so
       # firebase 13 cannot install until that plugin accepts it. Lift this when
@@ -32,6 +34,10 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # firebase-admin 7.7.0 pins httpx==0.28.1, so a newer httpx makes the
+      # install unresolvable. Lift this when firebase-admin moves.
+      - dependency-name: "httpx"
     groups:
       # One PR for the test tooling; it never reaches the image.
       test-tooling:
