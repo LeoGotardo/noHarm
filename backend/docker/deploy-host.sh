@@ -200,6 +200,10 @@ for _ in $(seq 1 40); do
     if ssh_ 'curl -fs http://127.0.0.1/health' 2>/dev/null; then
         echo
         echo "deployed"
+        # The image just replaced is now dangling: ~600 MB on an 8 GB disk per
+        # deploy. Nothing needs it — a rollback redeploys the previous tag.
+        # Best effort: under pipefail a failed prune would skip the release tag.
+        ssh_ 'sudo docker image prune -f' | tail -1 || true
         if (( RELEASE )); then
             # One tag for the whole tree: the version names the app and the
             # server that were deployed together, now a single commit.

@@ -35,7 +35,7 @@ done
 args=()
 for domain in "${domains[@]}"; do args+=(-d "$domain"); done
 
-docker run --rm \
+sudo docker run --rm \
     -v "$PWD/certbot-www:/var/www/certbot" \
     -v "$PWD/letsencrypt:/etc/letsencrypt" \
     certbot/certbot certonly \
@@ -53,8 +53,8 @@ chmod 644 certs/fullchain.pem
 chmod 600 certs/privkey.pem
 
 # A running nginx holds the old certificate in memory until told otherwise.
-docker exec noharm nginx -s reload 2>/dev/null || \
-    docker compose --env-file prod.env -f compose.host.yaml restart app
+sudo docker exec noharm nginx -s reload 2>/dev/null || \
+    sudo docker compose --env-file prod.env -f compose.host.yaml restart app
 
 echo
 echo "certificate installed; expires $(openssl x509 -enddate -noout -in certs/fullchain.pem | cut -d= -f2)"

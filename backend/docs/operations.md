@@ -42,14 +42,19 @@ anything that runs a second Postgres. There is 2 GB of swap to absorb the rest.
 ```
 0 4 * * * /home/ec2-user/noHarmBack/docker/backup-db.sh >> /home/ec2-user/backup.log 2>&1
 0 3 * * 1 /home/ec2-user/noHarmBack/docker/issue-cert.sh <email> >> /home/ec2-user/noHarmBack/docker/certbot.log 2>&1
-30 4 * * * cd /home/ec2-user/noHarmBack/docker && docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-accounts >> /home/ec2-user/purge.log 2>&1
-45 4 * * 0 cd /home/ec2-user/noHarmBack/docker && docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-evidence >> /home/ec2-user/purge.log 2>&1
-50 4 * * 0 cd /home/ec2-user/noHarmBack/docker && docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-errors >> /home/ec2-user/purge.log 2>&1
-40 4 * * * cd /home/ec2-user/noHarmBack/docker && docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-removed-content >> /home/ec2-user/purge.log 2>&1
-*/10 * * * * /home/ec2-user/noHarmBack/docker/collect-ssh-access.sh >> /home/ec2-user/ssh-access.log 2>&1
+30 4 * * * cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-accounts >> /home/ec2-user/purge.log 2>&1
+45 4 * * 0 cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-evidence >> /home/ec2-user/purge.log 2>&1
+50 4 * * 0 cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-errors >> /home/ec2-user/purge.log 2>&1
+40 4 * * * cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-removed-content >> /home/ec2-user/purge.log 2>&1
+*/10 * * * * sudo /home/ec2-user/noHarmBack/docker/collect-ssh-access.sh >> /home/ec2-user/ssh-access.log 2>&1
 ```
 
-All seven are UTC. The backup runs nightly at 04:00; the certificate renewal
+All seven are UTC. Every Docker call goes through `sudo`, like `backup-db.sh`
+and `deploy-host.sh`: this setup never adds `ec2-user` to the `docker` group,
+and without it a cron line fails every night into a log nobody reads. The
+collector runs whole under `sudo` because it also reads the system journal.
+
+The backup runs nightly at 04:00; the certificate renewal
 runs Mondays at 03:00 — weekly against a 90-day certificate, so roughly twelve
 chances to notice a failure before anything expires.
 
@@ -200,7 +205,7 @@ are guaranteed to be found.
 Run it by hand, or read what it would send:
 
 ```bash
-~/noHarmBack/docker/collect-ssh-access.sh
+sudo ~/noHarmBack/docker/collect-ssh-access.sh
 
 # What the last hour actually holds:
 journalctl -u ssh --since "-1 hour" -o short-iso --no-pager | grep Accepted
@@ -375,7 +380,7 @@ production — which on this box is the only database there is.
 ### Rolling back a deploy
 
 There is no "previous image" kept on the box: `deploy-host.sh` ships
-`noharm:latest`, and the old image is left dangling until someone prunes it. A
+`noharm:latest`, and once the new one is healthy it prunes the old, dangling one. A
 rollback is therefore a deploy of the previous release, built from its tag:
 
 ```bash
@@ -574,9 +579,9 @@ that would bypass them.
 ## Health checks
 
 ```bash
-curl -sI https://noharm.site/health
+curl -s https://noharm.site/health   # HEAD gets 405; expect "database":"connected"
 ssh -i noharm-ssh.pem ec2-user@34.225.81.236 \
-  'docker ps --format "{{.Names}}\t{{.Status}}"; free -m | tail -2; df -h /'
+  'sudo docker ps --format "{{.Names}}\t{{.Status}}"; free -m | tail -2; df -h /'
 ```
 
 All three containers should report `(healthy)`. Logs rotate at 10 MB × 3 per
@@ -593,7 +598,6 @@ mistakes them for oversights:
 - **No monitoring or alerting.** A container that dies at 03:00 is noticed by a
   person, not a pager. The failure modes worth a cron of their own are the
   certificate renewal and the nightly dump, both of which only log.
-- **Disk pressure is real.** 8 GB total, ~5 GB used, and nothing prunes. Every
-  deploy loads another ~600 MB image and the old one stays. Run
-  `docker image prune -f` on the box when `df -h /` gets uncomfortable; that is
-  a manual step today, not something the deploy script does.
+- **Disk pressure is real.** 8 GB total, ~5 GB used. Every deploy loads a
+  ~600 MB image; `deploy-host.sh` prunes the one it replaced after the health
+  check passes, so a failed deploy leaves both on disk until the next good one.

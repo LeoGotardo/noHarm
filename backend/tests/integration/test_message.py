@@ -60,6 +60,22 @@ class TestMarkRead:
         assert unread.json()["total"] == 0
 
 
+class TestBlockedChat:
+    @pytest.mark.parametrize("blocker", ["a", "b"])
+    def test_block_closes_an_existing_chat_both_ways(self, client, user_a, user_b, blocker):
+        chat_id = open_chat(client, user_a, user_b)
+        me, them = (user_a, user_b) if blocker == "a" else (user_b, user_a)
+        resp = client.post(f"/users/{them['uid']}/block", headers=me["headers"])
+        assert resp.status_code in (200, 201), resp.text
+
+        for sender in (user_a, user_b):
+            resp = client.post("/messages", json={"chatId": chat_id, "content": "hi"}, headers=sender["headers"])
+            # The route re-wraps every NoHarmException as HTTPException, so
+            # REST carries the message, not the CHAT_CLOSED code.
+            assert resp.status_code == 400, resp.text
+            assert resp.json()["message"] == "Messages can only be sent to an active chat."
+
+
 class TestMessageRLS:
     def test_user_c_cannot_read_messages_in_a_b_chat(self, client, user_a, user_b):
         user_c = register(client)

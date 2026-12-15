@@ -224,8 +224,10 @@ since their own `GET /users/{id}` answers 403 to the blocker — and any old
 conversation with them is read-only. Someone in the second set drops out of
 search, and their conversation is read-only with neutral wording ("You can't
 send messages in this conversation"), never "you were blocked". The composer is
-closed in the front end because **the backend still accepts a message into a
-chat that existed before the block**, in both directions.
+closed in the front end, and the backend refuses a message into a chat that
+existed before the block, in both directions, with the same refusal a closed
+chat gets (400 over REST, `CHAT_CLOSED` on the socket) — so the API never says
+who blocked whom.
 
 ## Deployment
 

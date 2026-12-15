@@ -34,6 +34,10 @@ def register(sio: socketio.AsyncServer) -> None:
     async def _err(sid: str, code: str, msg: str) -> None:
         await sio.emit("chat_error", {"code": code, "message": msg}, to=sid)
 
+    async def _errFrom(sid: str, e: NoHarmException) -> None:
+        # A 5xx message is built from the driver error: SQL and its parameters.
+        await _err(sid, e.errorCode, e.message if e.statusCode < 500 else "An internal server error occurred.")
+
     # ── join_chat ─────────────────────────────────────────────────────────────
 
     @sio.on("join_chat")  # type: ignore[misc]
@@ -52,7 +56,7 @@ def register(sio: socketio.AsyncServer) -> None:
             ChatService(db).get(chatId, userId)          # asserts participant
             await sio.enter_room(sid, f"chat_{chatId}")
         except NoHarmException as e:
-            await _err(sid, e.errorCode, e.message)
+            await _errFrom(sid, e)
         finally:
             db.session.close()
 
@@ -87,7 +91,7 @@ def register(sio: socketio.AsyncServer) -> None:
             # REST and socket send paths stay identical.
             MessageService(db).sendMessage(chatId, userId, content)
         except NoHarmException as e:
-            await _err(sid, e.errorCode, e.message)
+            await _errFrom(sid, e)
         finally:
             db.session.close()
 
@@ -109,7 +113,7 @@ def register(sio: socketio.AsyncServer) -> None:
             # markAllAsRead broadcasts `messages_read` itself.
             MessageService(db).markAllAsRead(chatId, userId)
         except NoHarmException as e:
-            await _err(sid, e.errorCode, e.message)
+            await _errFrom(sid, e)
         finally:
             db.session.close()
 
