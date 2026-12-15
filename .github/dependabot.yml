@@ -18,8 +18,8 @@ updates:
     ignore:
       # A Capacitor major is a native migration (Gradle, SDK levels, the
       # generated android/ project) checked on a device, never a weekly bump.
-      # The CLI is still on 7 (its 9 needs Node 24) while core and the plugins
-      # are on 8. Move all of them together, deliberately.
+      # CLI, core and plugins are all on 8; 9 also needs Node 24. Move all of
+      # them together, deliberately.
       - dependency-name: "@capacitor/*"
         update-types: ["version-update:semver-major"]
       # @capacitor-firebase/authentication declares a peer of firebase ^12, so
