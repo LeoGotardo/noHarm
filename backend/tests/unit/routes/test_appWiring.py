@@ -148,6 +148,11 @@ def probe(app):
     def _http():
         raise HTTPException(status_code=409, detail="already exists")
 
+    @app.get("/__probe/http500")
+    def _http500():
+        # What the routes do with a repository failure: re-raise its message.
+        raise HTTPException(status_code=500, detail="IntegrityError: [parameters: ('secret',)]")
+
     @app.get("/__probe/boom")
     def _boom():
         raise RuntimeError("unexpected")
@@ -174,6 +179,13 @@ def test_httpException_detail_is_normalised_into_the_envelope(client, probe):
     assert body["message"] == "already exists"
     assert body["errorCode"] == "CONFLICT"
     assert "detail" not in body
+
+
+def test_a_5xx_httpexception_does_not_return_its_detail(client, probe):
+    res = client.get("/__probe/http500")
+    assert res.status_code == 500
+    assert "secret" not in res.text
+    assert res.json()["errorCode"] == "INTERNAL_ERROR"
 
 
 def test_unhandled_exception_becomes_500_in_the_envelope(client, probe):

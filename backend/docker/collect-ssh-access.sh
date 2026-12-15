@@ -2,10 +2,10 @@
 #
 # Send the recent SSH logins into the app's audit table.
 #
-#   */10 * * * * /opt/noharm/collect-ssh-access.sh >> /var/log/noharm-ssh.log 2>&1
+#   */10 * * * * sudo /home/ec2-user/noHarmBack/docker/collect-ssh-access.sh >> /home/ec2-user/ssh-access.log 2>&1
 #
-# Runs on the **host**, from root's crontab — it needs the journal and the
-# Docker socket, and the container has neither.
+# Runs on the **host**, as root (`sudo` from ec2-user's crontab) — it needs the
+# journal and the Docker socket, and the container has neither.
 #
 # ## The window overlaps on purpose
 #
@@ -26,7 +26,9 @@
 # reads it.
 set -euo pipefail
 
-COMPOSE_FILE="${COMPOSE_FILE:-/opt/noharm/compose.host.yaml}"
+cd "$(dirname "$0")"
+
+COMPOSE_FILE="${COMPOSE_FILE:-compose.host.yaml}"
 WINDOW="${WINDOW:--15 min}"
 UNIT="${UNIT:-ssh}"
 
@@ -36,5 +38,7 @@ if ! journalctl -u "$UNIT" -n 0 >/dev/null 2>&1; then
     UNIT="sshd"
 fi
 
+# --env-file even for `exec`: compose interpolates the whole file first, and
+# without prod.env it refuses (see the header of compose.host.yaml).
 journalctl -u "$UNIT" --since "$WINDOW" -o short-iso --no-pager \
-  | docker compose -f "$COMPOSE_FILE" exec -T app ingest-host-access
+  | docker compose --env-file prod.env -f "$COMPOSE_FILE" exec -T app ingest-host-access

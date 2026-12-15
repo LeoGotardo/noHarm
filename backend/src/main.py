@@ -209,7 +209,10 @@ def _recordError(request: Request, exc: BaseException, *, kind: str, statusCode:
 def noHarmExceptionHandler(request: Request, exc: NoHarmException):
     headers = _corsHeaders(request)
     if exc.statusCode >= 500:
-        logger.exception("%s %s → %s", request.method, request.url.path, exc.message, exc_info=exc)
+        # Not the message nor the traceback: either can carry a statement's
+        # parameters. Both go to tb_14, encrypted, and show on the admin board.
+        logger.error("%s %s → %s %s", request.method, request.url.path, exc.statusCode, exc.errorCode,
+                     exc_info=exc if _IS_DEV else None)
         _recordError(request, exc, kind="domain", statusCode=exc.statusCode)
         if not _IS_DEV:
             return JSONResponse(status_code=exc.statusCode, content=_GENERIC_500, headers=headers)
@@ -226,8 +229,14 @@ def httpExceptionHandler(request: Request, exc: StarletteHTTPException):
     if not isinstance(detail, str):
         content["details"] = detail
     if exc.status_code >= 500:
-        logger.error("%s %s → %s", request.method, request.url.path, detail)
+        # Routes re-raise NoHarmException as HTTPException(detail=e.message), so
+        # a repository failure arrives here as SQL and parameters: same rule as
+        # noHarmExceptionHandler, in the log and in the response.
+        logger.error("%s %s → %s", request.method, request.url.path, exc.status_code,
+                     exc_info=exc if _IS_DEV else None)
         _recordError(request, exc, kind="http", statusCode=exc.status_code)
+        if not _IS_DEV:
+            return JSONResponse(status_code=exc.status_code, content=_GENERIC_500, headers=headers)
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
 
@@ -248,7 +257,9 @@ def validationExceptionHandler(request: Request, exc: RequestValidationError):
 @app.exception_handler(Exception)
 def genericExceptionHandler(request: Request, exc: Exception):
     headers = _corsHeaders(request)
-    logger.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    # Type only, for the reason in noHarmExceptionHandler.
+    logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path,
+                 exc_info=exc if _IS_DEV else None)
     _recordError(request, exc, kind="unhandled", statusCode=500)
     if _IS_DEV:
         import traceback

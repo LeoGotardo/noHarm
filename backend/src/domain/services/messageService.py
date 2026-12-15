@@ -1,5 +1,6 @@
 from infrastructure.database.repositories.messageRepository import MessageRepository
 from infrastructure.database.repositories.chatRepository import ChatRepository
+from infrastructure.database.repositories.friendshipRepository import FriendshipRepository
 from infrastructure.database.models.messageModel import MessageModel
 from domain.services.chatService import ChatService
 from domain.entities.message import Message
@@ -27,6 +28,7 @@ class MessageService:
         self.database: Database = db
         self.messageRepository = MessageRepository(self.database)
         self.chatRepository = ChatRepository(self.database)
+        self.friendshipRepository = FriendshipRepository(self.database)
 
     # ── reads ─────────────────────────────────────────────────────────────────
 
@@ -77,6 +79,7 @@ class MessageService:
 
         Rules (§5.1):
         - Chat must be enabled (or pending, which auto-activates on first message)
+        - No block between the two, in either direction
         - Sender must be the authenticated user (ownership)
         - Content is sanitised; empty after sanitisation → 400
         - Content longer than MAX_MESSAGE_LENGTH → 400. The REST schema caps it
@@ -111,6 +114,15 @@ class MessageService:
         # the composer, and this is what makes that more than cosmetic.
         if ChatService.isOfficialChat(chat) and not isOfficial(senderId):
             raise ChatService._officialReadOnly()
+
+        # A block closes a conversation that predates it, both ways. Same
+        # answer as a closed chat, so the API never says who blocked whom.
+        if self.friendshipRepository.isBlockedBetween(str(chat.sender), str(chat.reciver)):
+            raise NoHarmException(
+                statusCode=400,
+                errorCode="CHAT_CLOSED",
+                message="Messages can only be sent to an active chat."
+            )
 
         # §4.1 / §5.1 — auto-activate pending chat on first message
         if chat.status == config.STATUS_CODES.get("pending"):

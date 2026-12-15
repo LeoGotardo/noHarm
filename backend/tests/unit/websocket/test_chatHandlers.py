@@ -176,6 +176,18 @@ async def test_leave_chat_without_chat_id_is_a_no_op(sio):
     assert sio.rooms_left == []
 
 
+async def test_a_5xx_reaches_the_socket_without_its_message(sio):
+    """A repository builds a 500's message from the driver error: SQL and its
+    parameters, which are another user's data."""
+    sio.chatService.return_value.get.side_effect = NoHarmException(
+        statusCode=500, message="IntegrityError: [parameters: ('secret',)]"
+    )
+
+    await sio.handlers["join_chat"]("sid-1", {"chatId": "chat-9"})
+
+    assert sio.errors() == [{"code": "INTERNAL_ERROR", "message": "An internal server error occurred."}]
+
+
 # ── send_message ──────────────────────────────────────────────────────────────
 
 async def test_send_message_delegates_to_the_service(sio):

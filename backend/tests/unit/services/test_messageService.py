@@ -12,6 +12,8 @@ def _make_service(mock_db):
     service = MessageService(mock_db)
     service.messageRepository = MagicMock()
     service.chatRepository = MagicMock()
+    service.friendshipRepository = MagicMock()
+    service.friendshipRepository.isBlockedBetween.return_value = False
     return service
 
 
@@ -122,6 +124,18 @@ def test_sendMessage_disabled_chat_raises_400(mock_db):
     with pytest.raises(NoHarmException) as exc:
         service.sendMessage("chat-001", "uid-sender", "Hi")
     assert exc.value.statusCode == 400
+
+
+def test_sendMessage_after_a_block_raises_400_and_writes_nothing(mock_db):
+    service = _make_service(mock_db)
+    service.chatRepository.findById.return_value = _mock_chat(sender="uid-sender")
+    service.friendshipRepository.isBlockedBetween.return_value = True
+
+    with pytest.raises(NoHarmException) as exc:
+        service.sendMessage("chat-001", "uid-sender", "Hi")
+    assert exc.value.statusCode == 400
+    assert exc.value.errorCode == "CHAT_CLOSED"
+    service.messageRepository.create.assert_not_called()
 
 
 def test_sendMessage_empty_content_raises_400(mock_db):
