@@ -36,6 +36,8 @@ export function ItemMenu({ target, onClose, onDelete, onReport, onBlock }) {
   const canDelete = mine || (!isPost && !!item?.can_delete);
   const noun = isPost ? "post" : "comment";
   const username = item?.author?.username ?? "this person";
+  // The backend refuses to block an official account.
+  const official = item?.author?.role === "official";
 
   const del = async () => {
     setBusy(true);
@@ -117,15 +119,17 @@ export function ItemMenu({ target, onClose, onDelete, onReport, onBlock }) {
                     onClose();
                   }}
                 />
-                <SheetAction
-                  icon="block"
-                  label={`Block ${username}`}
-                  danger
-                  onClick={() => {
-                    setBlocking(target);
-                    onClose();
-                  }}
-                />
+                {!official && (
+                  <SheetAction
+                    icon="block"
+                    label={`Block ${username}`}
+                    danger
+                    onClick={() => {
+                      setBlocking(target);
+                      onClose();
+                    }}
+                  />
+                )}
                 <div
                   style={{
                     fontSize: 12.5,
@@ -134,8 +138,9 @@ export function ItemMenu({ target, onClose, onDelete, onReport, onBlock }) {
                     lineHeight: 1.5,
                   }}
                 >
-                  Blocking hides their posts and comments from you, and yours
-                  from them. Reporting is private — they are never told.
+                  {!official &&
+                    "Blocking hides their posts and comments from you, and yours from them. "}
+                  Reporting is private — they are never told.
                 </div>
               </>
             )}

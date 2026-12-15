@@ -37,17 +37,11 @@ anything that runs a second Postgres. There is 2 GB of swap to absorb the rest.
 
 ## Scheduled work
 
-`crontab -l` as `ec2-user`:
-
-```
-0 4 * * * /home/ec2-user/noHarmBack/docker/backup-db.sh >> /home/ec2-user/backup.log 2>&1
-0 3 * * 1 /home/ec2-user/noHarmBack/docker/issue-cert.sh <email> >> /home/ec2-user/noHarmBack/docker/certbot.log 2>&1
-30 4 * * * cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-accounts >> /home/ec2-user/purge.log 2>&1
-45 4 * * 0 cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-evidence >> /home/ec2-user/purge.log 2>&1
-50 4 * * 0 cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-errors >> /home/ec2-user/purge.log 2>&1
-40 4 * * * cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-removed-content >> /home/ec2-user/purge.log 2>&1
-*/10 * * * * sudo /home/ec2-user/noHarmBack/docker/collect-ssh-access.sh >> /home/ec2-user/ssh-access.log 2>&1
-```
+`ec2-user`'s crontab is [`docker/crontab`](../docker/crontab), and
+`deploy-host.sh` installs it on every deploy (the one it replaces is kept in
+`~/crontab.prev`). Edit it there; a `crontab -e` on the box lasts until the next
+deploy. The certificate line takes its address from `CERT_EMAIL` in `prod.env`,
+and while that is missing the deploy leaves the old crontab alone and says so.
 
 All seven are UTC. Every Docker call goes through `sudo`, like `backup-db.sh`
 and `deploy-host.sh`: this setup never adds `ec2-user` to the `docker` group,
@@ -353,6 +347,14 @@ The stack on the host still lives in `~/noHarmBack/docker`, a name from before
 the backend joined the app's repository. Nothing there is a git checkout, so
 the name is only a path; `deploy-host.sh` and every command below use it.
 
+Every deploy also copies the host's own files there: `compose.host.yaml`, the
+host scripts, `postgres-init/`, `crontab` (installed) and `logrotate.conf`
+(installed as `/etc/logrotate.d/noharm`). The copies it replaces go to
+`~/host-files-backup/<stamp>.tar`. `prod.env`, `certs/`, `letsencrypt/` and
+`certbot-www/` exist only on the host and are never touched. A changed
+`postgres` or `redis` definition is applied by the same deploy, which
+restarts that container.
+
 It builds the image locally, ships it over SSH (`docker save | ssh docker load`,
 ~600 MB on the wire — minutes, not seconds), restarts the stack and waits for
 health. No registry, no credentials on the box.
@@ -579,7 +581,7 @@ that would bypass them.
 ## Health checks
 
 ```bash
-curl -s https://noharm.site/health   # HEAD gets 405; expect "database":"connected"
+curl -s -w ' %{http_code}\n' https://noharm.site/health   # 200, or 503 without the database; HEAD gets 405
 ssh -i noharm-ssh.pem ec2-user@34.225.81.236 \
   'sudo docker ps --format "{{.Names}}\t{{.Status}}"; free -m | tail -2; df -h /'
 ```
@@ -587,6 +589,22 @@ ssh -i noharm-ssh.pem ec2-user@34.225.81.236 \
 All three containers should report `(healthy)`. Logs rotate at 10 MB × 3 per
 container (`x-logging` in `compose.host.yaml`) — the disk is 8 GB, and an
 unrotated container log fills it.
+
+`/health` answers 503 when the API cannot reach Postgres, so the container goes
+`(unhealthy)` and a deploy waits and fails rather than reporting success.
+
+## SSH
+
+Port 22 stays open to the internet and takes **keys only** — never a password.
+The EC2 image ships that way; to confirm it still does, read-only:
+
+```bash
+sudo sshd -T | grep -Ei 'passwordauthentication|kbdinteractiveauthentication|permitrootlogin'
+```
+
+Expected: `passwordauthentication no`, `kbdinteractiveauthentication no`,
+`permitrootlogin` other than `yes`. Do not push an sshd change through a deploy:
+a bad `sshd_config` locks out the only way in.
 
 ## Known risks
 

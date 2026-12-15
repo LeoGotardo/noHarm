@@ -310,7 +310,9 @@ pipeline: pushing builds nothing, and nothing deploys on push at all today.
 Shipping a change means running `./backend/docker/deploy-host.sh` (from
 anywhere in the repository; it moves to the root itself): it builds the image
 on your machine — `vite build` needs more RAM than the
-instance has — and ships it over SSH.
+instance has — and ships it over SSH, together with the host's own files
+(`compose.host.yaml`, the host scripts, `crontab`, `logrotate.conf`), which
+reach the server no other way.
 
 ## Navigation model
 
@@ -670,7 +672,9 @@ See `backend/docs/FRONTEND_DESIGN_BRIEF.md` for full API shapes. Key invariants:
   gets a notice at the top of the thread and a "can't reply" line in place of
   the composer, never an accept/ignore prompt, and `PublicProfile` hides
   Message on an official profile. The backend refuses the reply anyway
-  (`OFFICIAL_CHAT_READONLY`). The official account itself gets a "Message
+  (`OFFICIAL_CHAT_READONLY`). **Nobody can block an official account**: both
+  block routes answer 400 `CANNOT_BLOCK_OFFICIAL`, and neither `PublicProfile`
+  nor `ItemMenu` offers Block on one. The official account itself gets a "Message
   everyone" row in Settings (`BroadcastSheet` → `POST /messages/broadcast`),
   shown on `me.role === "official"`, beside **Administrators** (`AdminsScreen`).
 - **Official accounts are admins, and the only ones who make admins.** An

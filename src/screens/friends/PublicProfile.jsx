@@ -340,15 +340,18 @@ export function PublicProfile({
               }}
             />
           ) : (
-            <SheetAction
-              icon="block"
-              label="Block this user"
-              danger
-              onClick={() => {
-                setMenu(false);
-                setConfirm("block");
-              }}
-            />
+            // The backend refuses to block an official account.
+            user?.role !== "official" && (
+              <SheetAction
+                icon="block"
+                label="Block this user"
+                danger
+                onClick={() => {
+                  setMenu(false);
+                  setConfirm("block");
+                }}
+              />
+            )
           )}
           <div
             style={{
@@ -358,8 +361,9 @@ export function PublicProfile({
               lineHeight: 1.5,
             }}
           >
-            Blocking removes them from your friends and hides your activity from
-            each other. Reporting is private — they are never told.
+            {user?.role !== "official" &&
+              "Blocking removes them from your friends and hides your activity from each other. "}
+            Reporting is private — they are never told.
           </div>
         </div>
       </BottomSheet>

@@ -188,6 +188,21 @@ def test_a_5xx_httpexception_does_not_return_its_detail(client, probe):
     assert res.json()["errorCode"] == "INTERNAL_ERROR"
 
 
+def test_health_is_503_without_the_database(client, monkeypatch):
+    import main
+    from types import SimpleNamespace
+
+    def refuse():
+        raise OSError("connection refused")
+
+    # The module's name, not the Database's `engine` property: undoing a
+    # property patch leaves the shared instance broken for later tests.
+    monkeypatch.setattr(main, "database", SimpleNamespace(engine=SimpleNamespace(connect=refuse)))
+    res = client.get("/health")
+    assert res.status_code == 503
+    assert res.json()["database"] == "disconnected"
+
+
 def test_unhandled_exception_becomes_500_in_the_envelope(client, probe):
     res = client.get("/__probe/boom")
     assert res.status_code == 500
