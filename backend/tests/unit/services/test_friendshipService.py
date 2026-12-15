@@ -426,6 +426,33 @@ def test_blocking_an_already_blocked_row_changes_nothing(mock_db):
     service.friendshipRepository.setBlocked.assert_not_called()
 
 
+@pytest.fixture
+def official():
+    original = list(config.OFFICIAL_USER_IDS)
+    config.OFFICIAL_USER_IDS = original + ["uid-official"]
+    yield "uid-official"
+    config.OFFICIAL_USER_IDS = original
+
+
+def test_blockUser_refuses_an_official_account(mock_db, official):
+    service = _make_service(mock_db)
+
+    with pytest.raises(NoHarmException) as exc:
+        service.blockUser("uid-a", official)
+    assert exc.value.errorCode == "CANNOT_BLOCK_OFFICIAL"
+    service.friendshipRepository.create.assert_not_called()
+
+
+def test_block_refuses_a_friendship_with_an_official_account(mock_db, official):
+    service = _make_service(mock_db)
+    service.friendshipRepository.findById.return_value = _mock_friendship(sender=official, reciver="uid-a")
+
+    with pytest.raises(NoHarmException) as exc:
+        service.block("friendship-001", "uid-a")
+    assert exc.value.errorCode == "CANNOT_BLOCK_OFFICIAL"
+    service.friendshipRepository.setBlocked.assert_not_called()
+
+
 def test_blockUser_creates_a_row_for_a_stranger(mock_db):
     service = _make_service(mock_db)
     service.friendshipRepository.findAllBetween.return_value = []

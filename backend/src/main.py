@@ -283,18 +283,26 @@ app.mount("/ws", socketApp)
     name="health_check",
     summary="Checa o status da API",
     status_code=HTTP_200_OK,
-    responses={HTTP_200_OK: {"status": "ok", "database": "database is connected or disconnected", "env": "config mode [development, production]"}},
+    responses={
+        HTTP_200_OK: {"description": '{"status": "ok", "database": "connected", "env": ...}'},
+        503: {"description": '{"status": "unavailable", "database": "disconnected", "env": ...}'},
+    },
 )
 def healthCheck():
-    # Test the connection in real time
+    # 503 without the database: the container's HEALTHCHECK, deploy-host.sh and
+    # the uptime monitor all read the status, and an API that cannot reach its
+    # data is not up.
     try:
         with database.engine.connect():
-            dbStatus = "connected"
+            connected = True
     except Exception:
-        dbStatus = "disconnected"
+        connected = False
 
-    return {
-        "status": "ok",
-        "database": dbStatus,
-        "env": config.EXEC_MODE
-    }
+    return JSONResponse(
+        status_code=HTTP_200_OK if connected else 503,
+        content={
+            "status": "ok" if connected else "unavailable",
+            "database": "connected" if connected else "disconnected",
+            "env": config.EXEC_MODE,
+        },
+    )

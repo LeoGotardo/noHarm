@@ -12,11 +12,13 @@
 #     from addresses it does not publish, so it cannot be narrowed)
 #
 #   ./issue-cert.sh you@example.com
+#   ./issue-cert.sh                  # CERT_EMAIL from prod.env (what the cron does)
 #
 set -euo pipefail
 cd "$(dirname "$0")"
 
-email="${1:?usage: ./issue-cert.sh <email for expiry notices>}"
+email="${1:-$(grep '^CERT_EMAIL=' prod.env 2>/dev/null | cut -d= -f2- || true)}"
+: "${email:?usage: ./issue-cert.sh <email for expiry notices>, or CERT_EMAIL in prod.env}"
 domains=(noharm.site www.noharm.site)
 
 mkdir -p certs certbot-www letsencrypt

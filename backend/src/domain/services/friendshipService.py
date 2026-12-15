@@ -10,6 +10,7 @@ from websocket import emitter
 from core.config import config
 from core.database import Database, database
 from core.auditTypes import AuditType
+from core.roles import isOfficial
 from infrastructure.database.repositories.auditLogsRepository import AuditLogsRepository
 from infrastructure.database.models.auditLogsModel import AuditLogsModel
 
@@ -38,6 +39,16 @@ class FriendshipService:
             pass
 
     # ── notification ──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _refuseOfficial(targetId: str) -> None:
+        """Nobody blocks an official account: it is how NoHarm reaches everyone."""
+        if isOfficial(targetId):
+            raise NoHarmException(
+                statusCode=400,
+                errorCode="CANNOT_BLOCK_OFFICIAL",
+                message="The official account cannot be blocked."
+            )
 
     @staticmethod
     def _otherParticipant(friendship: Friendship, userId: str) -> str:
@@ -291,6 +302,8 @@ class FriendshipService:
                 message="You are not a participant in this friendship."
             )
 
+        self._refuseOfficial(self._otherParticipant(friendship, requestingUserId))
+
         if friendship.status == config.STATUS_CODES.get("blocked"):
             # Already blocked — by this user, or by the other one. Either way
             # both are hidden from each other, and re-stamping `blocked_by`
@@ -370,6 +383,8 @@ class FriendshipService:
                 errorCode="SELF_BLOCK",
                 message="You cannot block yourself."
             )
+
+        self._refuseOfficial(targetId)
 
         # 404 for an account that does not exist. A deleted or banned one can
         # still be blocked: that is exactly the account that may come back.

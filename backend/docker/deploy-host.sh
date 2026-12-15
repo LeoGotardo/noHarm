@@ -191,8 +191,35 @@ docker build -q -f backend/docker/Dockerfile -t noharm:latest "${buildArgs[@]}" 
 echo "==> shipping $(docker images noharm:latest --format '{{.Size}}')"
 docker save noharm:latest | gzip -1 | ssh_ 'gunzip | sudo docker load' | tail -1
 
+echo "==> host files"
+# The host is not a checkout: these reach it only here. Never prod.env, certs/,
+# letsencrypt/ or certbot-www/, which live only there. What gets replaced is
+# kept in ~/host-files-backup/, in case a copy had been edited by hand.
+hostFiles=(compose.host.yaml backup-db.sh restore-db.sh collect-ssh-access.sh
+           issue-cert.sh postgres-init crontab logrotate.conf)
+tar -C backend/docker -cf - "${hostFiles[@]}" | ssh_ "set -e; cd $REMOTE_DIR
+    mkdir -p ~/host-files-backup
+    tar -cf ~/host-files-backup/\$(date -u +%Y%m%dT%H%M%SZ).tar ${hostFiles[*]} 2>/dev/null || true
+    tar -xf -"
+
+# Replacing a crontab replaces all of it; the previous one is kept beside it.
+ssh_ "cd $REMOTE_DIR
+    if grep -q '^CERT_EMAIL=.' prod.env; then
+        crontab -l > ~/crontab.prev 2>/dev/null || true
+        crontab crontab
+    else
+        echo 'WARNING: no CERT_EMAIL in prod.env; the crontab was left as it was' >&2
+    fi
+    if command -v logrotate >/dev/null; then
+        sudo install -m 644 -o root -g root logrotate.conf /etc/logrotate.d/noharm
+    else
+        echo 'WARNING: no logrotate on the host; the cron logs are not rotated' >&2
+    fi"
+
 echo "==> restarting"
-# `up -d` alone would not replace a container whose image tag is unchanged.
+# postgres and redis are recreated only when their definition changed; the app
+# always, since `up -d` would not replace a container whose image tag is unchanged.
+ssh_ "cd $REMOTE_DIR && sudo docker compose --env-file prod.env -f compose.host.yaml up -d postgres redis"
 ssh_ "cd $REMOTE_DIR && sudo docker compose --env-file prod.env -f compose.host.yaml up -d --force-recreate app"
 
 echo "==> waiting for health"
