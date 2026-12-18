@@ -35,7 +35,7 @@ dependencies = [
     "pydantic_core==2.46.0",
     "PyJWT==2.15.1",
     "python-dateutil==4.0.0",
-    "python-dotenv==1.2.2",
+    "python-dotenv==1.2.4",
     "python-engineio==4.15.3",
     "python-socketio==5.20.0",
     "redis==8.1.0",
