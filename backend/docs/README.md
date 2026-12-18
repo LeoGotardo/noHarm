@@ -118,6 +118,7 @@ backend/
 ├── migrate.sh                  # alembic upgrade head
 ├── requirements.txt            # runtime — what the image installs
 ├── requirements-dev.txt        # + test tooling
+├── pyproject.toml / uv.lock    # the same pins for uv — the migration to uv is not done yet
 └── docker/                     # production image: nginx + uvicorn
 ```
 
@@ -705,8 +706,11 @@ python -m venv venv
 source venv/bin/activate        # Linux / macOS
 # venv\Scripts\activate         # Windows
 
-# Install dependencies
+# Install dependencies. requirements*.txt is still what the image, CI and
+# pip-audit read; pyproject.toml and uv.lock carry the same pins for the move
+# to uv, so a version changes in both until that move is finished.
 pip install -r requirements-dev.txt   # runtime + pytest & co.; the image installs requirements.txt only
+# or: uv sync                     # same pins, from pyproject.toml + uv.lock
 
 # Configure secrets: create .secrets.toml with a [dev] section (see
 # Configuration above). There is no template file in the repo; for the
