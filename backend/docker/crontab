@@ -1,6 +1,6 @@
 # ec2-user's crontab on the host, installed by deploy-host.sh (`crontab crontab`).
 # Edit it here, never with `crontab -e` on the box: the next deploy replaces it.
-# All UTC. Docker goes through sudo: ec2-user is not in the docker group.
+# All UTC. Docker goes through sudo, so no line relies on ec2-user being in the docker group.
 0 4 * * * /home/ec2-user/noHarmBack/docker/backup-db.sh >> /home/ec2-user/backup.log 2>&1
 0 3 * * 1 /home/ec2-user/noHarmBack/docker/issue-cert.sh >> /home/ec2-user/noHarmBack/docker/certbot.log 2>&1
 30 4 * * * cd /home/ec2-user/noHarmBack/docker && sudo docker compose -f compose.host.yaml --env-file prod.env run --rm app purge-accounts >> /home/ec2-user/purge.log 2>&1

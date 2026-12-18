@@ -3,7 +3,7 @@
 Everything here describes the machine actually serving `https://noharm.site`.
 For the unprovisioned Terraform stack see [`../infra/README.md`](../infra/README.md);
 for how the container is built and configured see the Deployment section of
-[`../CLAUDE.md`](../CLAUDE.md).
+the root [`CLAUDE.md`](../../CLAUDE.md).
 
 ## The box
 
@@ -13,7 +13,7 @@ for how the container is built and configured see the Deployment section of
 | Instance | t3.micro (913 MB RAM, 8 GB EBS), `us-east-1` |
 | Security group | admits `22`, `80` and `443`; nothing else |
 | DNS | Route 53 hosted zone for `noharm.site` → the Elastic IP |
-| Access | `ssh -i noharm-ssh.pem ec2-user@34.225.81.236` |
+| Access | `ssh -i ../noharm-ssh.pem ec2-user@34.225.81.236`, from the repository root — the key lives beside the repository (see [SSH](#ssh)) |
 | Stack | `~/noHarmBack/docker/compose.host.yaml` — `noharm`, `noharm-postgres`, `noharm-redis` |
 
 The account-scoped identifiers — instance ID, security group ID, hosted zone ID
@@ -44,8 +44,9 @@ deploy. The certificate line takes its address from `CERT_EMAIL` in `prod.env`,
 and while that is missing the deploy leaves the old crontab alone and says so.
 
 All seven are UTC. Every Docker call goes through `sudo`, like `backup-db.sh`
-and `deploy-host.sh`: this setup never adds `ec2-user` to the `docker` group,
-and without it a cron line fails every night into a log nobody reads. The
+and `deploy-host.sh`, so no line depends on `ec2-user` being in the `docker`
+group. It is on the live box, but nothing in this repository puts it there, and
+a rebuilt box without it would fail every night into a log nobody reads. The
 collector runs whole under `sudo` because it also reads the system journal.
 
 The backup runs nightly at 04:00; the certificate renewal
@@ -344,8 +345,12 @@ publish the GitHub Release with the Android APK. A deploy that fails tags
 nothing. Details in the root `README.md`, "Releases".
 
 The stack on the host still lives in `~/noHarmBack/docker`, a name from before
-the backend joined the app's repository. Nothing there is a git checkout, so
-the name is only a path; `deploy-host.sh` and every command below use it.
+the backend joined the app's repository. The name is old; the path is current:
+it is the compose project's directory, and `deploy-host.sh`, the crontab and
+every command below use it. `~/noHarmBack` itself is the pre-merge clone the
+box was first set up from. No deploy reads or updates it, and nothing in it is
+used but `docker/`, whose files the deploy replaces. Do not `git pull` there to
+update the server: that is not how it is updated.
 
 Every deploy also copies the host's own files there: `compose.host.yaml`, the
 host scripts, `postgres-init/`, `crontab` (installed) and `logrotate.conf`
@@ -371,7 +376,7 @@ They do not run on container start. Run them explicitly after a deploy that adds
 one:
 
 ```bash
-ssh -i noharm-ssh.pem ec2-user@34.225.81.236
+ssh -i ../noharm-ssh.pem ec2-user@34.225.81.236
 cd ~/noHarmBack/docker
 sudo docker compose --env-file prod.env -f compose.host.yaml run --rm app migrate
 ```
@@ -582,7 +587,7 @@ that would bypass them.
 
 ```bash
 curl -s -w ' %{http_code}\n' https://noharm.site/health   # 200, or 503 without the database; HEAD gets 405
-ssh -i noharm-ssh.pem ec2-user@34.225.81.236 \
+ssh -i ../noharm-ssh.pem ec2-user@34.225.81.236 \
   'sudo docker ps --format "{{.Names}}\t{{.Status}}"; free -m | tail -2; df -h /'
 ```
 
@@ -606,6 +611,55 @@ Expected: `passwordauthentication no`, `kbdinteractiveauthentication no`,
 `permitrootlogin` other than `yes`. Do not push an sshd change through a deploy:
 a bad `sshd_config` locks out the only way in.
 
+### The local files
+
+Two files a deploy needs live on the developer machine and in no repository:
+
+- **`../noharm-ssh.pem`** — the deploy key, beside the repository, where
+  `deploy-host.sh` looks for it (`NOHARM_SSH_KEY` points elsewhere). Every
+  `ssh -i ../noharm-ssh.pem` in this runbook is run from the repository root.
+- **`.env.local`** at the root — the `VITE_*` values the deploy passes as
+  build args (`.env.example` lists them). Missing, the build still succeeds and
+  ships a login that never completes.
+
+`prod.env` is not one of them: the host's copy is the one the stack reads. A
+copy kept for safety goes beside the repository too (`../prod.env`), never
+inside it — the repository is public.
+
+### Lost the key
+
+AWS never hands out a private key twice: make a new one and put its public
+half on the box through **EC2 Instance Connect**, which Amazon Linux 2023 ships
+with.
+
+1. From the repository root:
+   `ssh-keygen -t ed25519 -N "" -C noharm-deploy -f ../noharm-ssh.pem`.
+   No passphrase, because the deploy runs ssh with `BatchMode`; with one, load
+   it into `ssh-agent` first.
+2. Console → EC2 → the instance → **Connect** → *EC2 Instance Connect*, user
+   `ec2-user`. Port 22 is open to everyone, so it connects; if that ever
+   changes, admit the service's range for the region first (`18.206.107.24/29`
+   in `us-east-1`) and remove it afterwards.
+3. In that browser shell, append the line from `../noharm-ssh.pem.pub` to
+   `~/.ssh/authorized_keys`.
+4. Check it from the machine: `ssh -i ../noharm-ssh.pem ec2-user@34.225.81.236 true`.
+   Only then delete the lost key's line from `authorized_keys`
+   (`ssh-keygen -lf ~/.ssh/authorized_keys` names each one) and its key pair
+   under EC2 → Key pairs.
+
+If Instance Connect fails too, the way in is the root volume: stop the
+instance, attach the volume to a helper instance, edit `authorized_keys`, put
+it back. The site is down meanwhile; the Elastic IP stays attached.
+
+### Lost `prod.env`
+
+Only the local copy can be lost. The host's copy is untouched by every deploy:
+
+```bash
+scp -i ../noharm-ssh.pem ec2-user@34.225.81.236:noHarmBack/docker/prod.env ../prod.env
+chmod 600 ../prod.env
+```
+
 ## Known risks
 
 Accepted for a single-instance deployment at ~US$8/month, listed so nobody
@@ -616,6 +670,10 @@ mistakes them for oversights:
 - **No monitoring or alerting.** A container that dies at 03:00 is noticed by a
   person, not a pager. The failure modes worth a cron of their own are the
   certificate renewal and the nightly dump, both of which only log.
-- **Disk pressure is real.** 8 GB total, ~5 GB used. Every deploy loads a
-  ~600 MB image; `deploy-host.sh` prunes the one it replaced after the health
-  check passes, so a failed deploy leaves both on disk until the next good one.
+- **Disk pressure is real.** 8 GB total, ~5.4 GB used, 2 GB of it swap. Every
+  deploy loads a ~600 MB image; `deploy-host.sh` prunes the one it replaced
+  after the health check passes, so a failed deploy leaves both on disk until
+  the next good one. Deploys before that prune existed left 17 images behind
+  (1.7 GB, removed by hand in 2026-12). The systemd journal is capped at 100 MB
+  by `/etc/systemd/journald.conf.d/size.conf`, written by hand on the box and
+  by no deploy; uncapped, it sat at 800 MB.
