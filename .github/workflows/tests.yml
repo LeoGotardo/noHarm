@@ -165,7 +165,7 @@ jobs:
 
       # uv only exports the lockfile, dev group included; pip installs it into
       # the setup-python interpreter, as the images do.
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag is published
 
       - name: install
         run: |
