@@ -29,8 +29,13 @@ cd android && ./gradlew assembleDebug   # → android/app/build/outputs/apk/debu
 
 No lint script. Open `http://localhost:5173` after `npm run dev`.
 
+The backend's dependencies are `backend/pyproject.toml` + `backend/uv.lock`
+(change a version in the pyproject, then `uv lock`); the images and CI install
+the lock through `uv export` + `pip`, so every package, transitive ones
+included, is pinned with hashes.
+
 `.github/workflows/security.yml` runs `npm audit` (production dependencies fail
-the build), `pip-audit` for `backend/` and gitleaks over the whole history on
+the build), `pip-audit` over `backend/uv.lock` and gitleaks over the whole history on
 every push, pull request and Monday; `.github/dependabot.yml` opens weekly update PRs (every `@capacitor/*`
 major is held: it is a native migration, done deliberately, and
 `@capacitor-firebase/*` and `firebase` majors are held until it happens; `httpx` is held

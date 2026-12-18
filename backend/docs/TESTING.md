@@ -27,7 +27,7 @@ pytest --tb=short  # short tracebacks on failure
 Dependencies already installed and configured. To reinstall:
 
 ```bash
-pip install -r requirements-dev.txt
+uv sync    # runtime + the dev group, from uv.lock
 ```
 
 `pytest.ini` is configured at the project root:
@@ -340,7 +340,7 @@ pytest tests/integration -q
 
 Two things that will otherwise waste an afternoon:
 
-- **`python-dateutil` must actually be installed.** It is in `requirements.txt`,
+- **`python-dateutil` must actually be installed.** It is in `uv.lock`,
   but a venv built before it was added still runs the unit suite fine and fails
   every streak and message test with
   `ImproperlyConfigured: 'python-dateutil' is required to process datetimes` —

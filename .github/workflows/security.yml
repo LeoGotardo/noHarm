@@ -73,22 +73,25 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: astral-sh/setup-uv@v10
+
       - name: install pip-audit
         run: pip install pip-audit
 
-      # `pip-audit` resolves the requirements against the PyPI advisory
-      # database and exits non-zero on any finding, so a vulnerable pin fails
-      # the check rather than being reported into a log nobody reads.
+      # `pip-audit` checks the pins against the PyPI advisory database and
+      # exits non-zero on any finding, so a vulnerable pin fails the check
+      # rather than being reported into a log nobody reads.
       #
-      # requirements-dev.txt pulls in requirements.txt (`-r`), so this covers
-      # both: the dev set never reaches the image, but it runs on every
+      # The export is the whole lockfile — runtime, transitive and the dev
+      # group. The dev set never reaches the image, but it runs on every
       # developer machine and in CI, which is reason enough to audit it.
-      #
-      # --require-hashes is deliberately not used: the files pin versions but
-      # carry no hashes, and the flag would fail on every line rather than
-      # report a vulnerability.
+      # The export carries hashes, which puts pip-audit in --require-hashes
+      # mode: it audits exactly the locked versions instead of resolving them
+      # again.
       - name: audit
-        run: pip-audit --requirement requirements-dev.txt --progress-spinner off --strict
+        run: |
+          uv export --frozen --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          pip-audit --requirement "$RUNNER_TEMP/requirements.txt" --progress-spinner off --strict
 
   # One scan for the whole tree, backend history included: it was a repository
   # of its own, and everything it ever committed is in this one now.
