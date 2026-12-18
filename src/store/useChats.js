@@ -211,7 +211,6 @@ export function useChatThread(chatId, meId) {
     // No chat yet (composing the first message) — nothing to load.
     if (!chatId) return;
     const data = await getMessages(chatId);
-    console.log(`[useChatThread] messages (chat ${chatId}):`, data);
     setMessages(data);
     cacheWrite(cacheKey, data);
   }, [chatId]);

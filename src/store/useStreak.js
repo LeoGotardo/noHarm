@@ -137,8 +137,6 @@ export function useStreak() {
         ),
         getStreakRecord().catch(() => null),
       ]);
-      console.log("[useStreak] current streak:", cur);
-      console.log("[useStreak] record:", rec);
       saveStreak(cur);
       if (rec) {
         setRecord(rec);
