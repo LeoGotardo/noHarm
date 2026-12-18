@@ -1,6 +1,7 @@
 import { api } from "../../connectors/api.js";
 
-// The contract is `backend/docs/POSTS_PLAN.md`, section 3. Lengths mirror
+// Routes in `backend/docs/API.md`, rules in `backend/docs/README.md` → Community
+// (posts). Lengths mirror
 // the backend's validation, which is the authority: these only stop the field
 // before the server has to say no.
 export const POST_MAX = 1000;

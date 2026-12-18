@@ -40,9 +40,6 @@ export function useFriends() {
         getPendingFriendships(),
         getSentFriendships(),
       ]);
-      console.log("[useFriends] friends:", f);
-      console.log("[useFriends] requests received:", r);
-      console.log("[useFriends] requests sent:", s);
       const nf = norm(f),
         nr = norm(r),
         ns = norm(s);

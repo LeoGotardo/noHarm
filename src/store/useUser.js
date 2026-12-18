@@ -13,7 +13,6 @@ export function useUser() {
   async function fetch() {
     try {
       const data = await getMe();
-      console.log("[useUser] me:", data);
       setMe(data);
       cacheWrite(KEY, data);
     } catch (e) {

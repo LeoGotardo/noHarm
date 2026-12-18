@@ -1,5 +1,5 @@
 /**
- * TESTING.md → "Legal & consent"
+ * Legal & consent
  *
  * The consent machinery decides whether an account gets into the app at all,
  * and one of its buttons deletes every streak the account has. Both halves are

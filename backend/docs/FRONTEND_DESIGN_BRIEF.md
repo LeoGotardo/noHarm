@@ -343,9 +343,10 @@ updated_at  datetime
 
 ## 8b. Community (posts)
 
-The contract is section 3 of [`POSTS_PLAN.md`](POSTS_PLAN.md) — shapes,
-endpoints, errors — and the backend implements it as written. What the plan
-left open, and how it was settled:
+The routes are in [`API.md`](API.md), the shapes in `schemas/postSchemas.py`,
+and the rules and the decisions behind them in
+[`README.md` → Community (posts)](README.md#community-posts). Details worth
+knowing on the client side:
 
 - `GET /posts` defaults to `scope=friends` when the parameter is omitted. Send
   it explicitly.

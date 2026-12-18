@@ -1,4 +1,4 @@
-/** TESTING.md → "Navigation / Tabs" and "Theming" */
+/** Navigation / Tabs and Theming */
 import { test, expect, openApp, tab, tabBadge } from "./helpers/fixtures.js";
 import {
   createUser,

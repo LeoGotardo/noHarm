@@ -1,4 +1,4 @@
-/** TESTING.md → live updates: chat badge, badges/record after check-in,
+/** live updates: chat badge, badges/record after check-in,
  *  and the numbers on another user's profile. */
 import {
   test,

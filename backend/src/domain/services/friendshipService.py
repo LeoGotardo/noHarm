@@ -363,7 +363,7 @@ class FriendshipService:
             )
 
 
-    # ── blocking anyone, friend or not (§1.1 of docs/POSTS_PLAN.md) ──────────
+    # ── blocking anyone, friend or not (docs/README.md → Community (posts)) ─
 
     def blockUser(self, requestingUserId: str, targetId: str) -> Friendship:
         """Block an account whether or not there is a friendship with it.

@@ -1,4 +1,4 @@
-/** TESTING.md → "Profile" + "Notifications" (parte web) */
+/** Profile + Notifications (parte web) */
 import {
   test,
   expect,

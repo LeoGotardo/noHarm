@@ -1,5 +1,5 @@
 /**
- * TESTING.md → "Badges"
+ * Badges
  *
  * Two facts about the backend shape this file:
  *

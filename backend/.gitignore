@@ -12,3 +12,4 @@ tmp
 docker/certs/
 docker/certbot-www/
 docker/prod.env
+.coverage

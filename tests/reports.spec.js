@@ -1,4 +1,4 @@
-/** TESTING.md → "Friends" → "Report a user" */
+/** Friends → Report a user */
 import {
   test,
   expect,

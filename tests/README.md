@@ -1,7 +1,7 @@
 # E2E tests — NoHarm
 
-Playwright suite automating the checklist in
-[`TESTING.md`](../TESTING.md). Runs against the real app (Vite on `:5173`) and
+Playwright suite for the app's user-facing flows; what it cannot reach is
+listed in the root README, [Manual QA](../README.md#manual-qa). Runs against the real app (Vite on `:5173`) and
 the real backend (`:8080`).
 
 ```bash
