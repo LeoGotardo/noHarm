@@ -92,10 +92,10 @@ The native app has **no origin of its own** — it loads from `capacitor://local
 
 | Requirement | Version used to verify these steps |
 | ----------- | ---------------------------------- |
-| Node        | 20+                                |
-| JDK         | OpenJDK 21 (AGP 8.7.2 needs 17+)   |
-| Android SDK | platform `android-35`, build-tools `35.0.0` |
-| Gradle      | supplied by the wrapper (8.11.1) — do not install it separately |
+| Node        | 22+ (the Capacitor 8 CLI refuses older) |
+| JDK         | OpenJDK 21 (AGP 8.13 needs 17+)    |
+| Android SDK | platform `android-36`, build-tools `35.0.0` |
+| Gradle      | supplied by the wrapper (8.14.3) — do not install it separately |
 
 The SDK location has to be discoverable, either way works:
 
@@ -230,7 +230,7 @@ things cannot be worked around:
 | ----------- | ----- |
 | Xcode       | Current release from the App Store, then `xcode-select --install` |
 | CocoaPods   | `brew install cocoapods` — `cap sync ios` runs `pod install` |
-| Node        | 20+ |
+| Node        | 22+ (the Capacitor 8 CLI refuses older) |
 
 **0. Regenerate the native project**
 
