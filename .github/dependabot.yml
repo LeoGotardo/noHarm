@@ -22,9 +22,11 @@ updates:
       # them together, deliberately.
       - dependency-name: "@capacitor/*"
         update-types: ["version-update:semver-major"]
-      # @capacitor-firebase/authentication declares a peer of firebase ^12, so
-      # firebase 13 cannot install until that plugin accepts it. Lift this when
-      # it does, and move both in one PR.
+      # @capacitor-firebase/authentication 8 declares a peer of firebase ^12;
+      # its 9 accepts firebase 13 but needs @capacitor/core 9. All three move
+      # with the Capacitor 9 migration, in one PR.
+      - dependency-name: "@capacitor-firebase/*"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "firebase"
         update-types: ["version-update:semver-major"]
 
