@@ -161,10 +161,16 @@ jobs:
         with:
           python-version: ${{ steps.python.outputs.version }}
           cache: pip
-          cache-dependency-path: backend/requirements*.txt
+          cache-dependency-path: backend/uv.lock
+
+      # uv only exports the lockfile, dev group included; pip installs it into
+      # the setup-python interpreter, as the images do.
+      - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag is published
 
       - name: install
-        run: pip install -r requirements-dev.txt
+        run: |
+          uv export --frozen --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          pip install -r "$RUNNER_TEMP/requirements.txt"
 
       # Alembic is the only thing that builds a schema, RLS policies included.
       - name: migrate

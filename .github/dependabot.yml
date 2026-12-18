@@ -30,7 +30,8 @@ updates:
       - dependency-name: "firebase"
         update-types: ["version-update:semver-major"]
 
-  - package-ecosystem: pip
+  # pyproject.toml + uv.lock: every PR updates both.
+  - package-ecosystem: uv
     directory: "/backend"
     schedule:
       interval: weekly

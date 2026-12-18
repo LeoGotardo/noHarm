@@ -116,9 +116,8 @@ backend/
 ├── .secrets.toml               # Environment secrets (never commit)
 ├── alembic.ini
 ├── migrate.sh                  # alembic upgrade head
-├── requirements.txt            # runtime — what the image installs
-├── requirements-dev.txt        # + test tooling
-├── pyproject.toml / uv.lock    # the same pins for uv — the migration to uv is not done yet
+├── pyproject.toml              # dependencies: runtime, plus the `dev` group (test tooling)
+├── uv.lock                     # every package pinned, with hashes — what the images and CI install
 └── docker/                     # production image: nginx + uvicorn
 ```
 
@@ -701,16 +700,13 @@ table.
 ## Getting Started
 
 ```bash
-# Create and activate virtual environment
-python -m venv venv
-source venv/bin/activate        # Linux / macOS
-# venv\Scripts\activate         # Windows
-
-# Install dependencies. requirements*.txt is still what the image, CI and
-# pip-audit read; pyproject.toml and uv.lock carry the same pins for the move
-# to uv, so a version changes in both until that move is finished.
-pip install -r requirements-dev.txt   # runtime + pytest & co.; the image installs requirements.txt only
-# or: uv sync                     # same pins, from pyproject.toml + uv.lock
+# Install dependencies from uv.lock into .venv: runtime + the dev group
+# (pytest & co.). The image installs the same lock without the dev group. To
+# change a version, edit pyproject.toml and run `uv lock`; never edit uv.lock
+# by hand.
+uv sync
+source .venv/bin/activate       # Linux / macOS
+# .venv\Scripts\activate        # Windows
 
 # Configure secrets: create .secrets.toml with a [dev] section (see
 # Configuration above). There is no template file in the repo; for the

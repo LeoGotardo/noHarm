@@ -59,6 +59,10 @@ RUN npm ci
 COPY --exclude=backend . ./
 RUN npm run build
 
+# uv only reads the lockfile; pip still installs. A named stage so Dependabot's
+# docker ecosystem bumps it like any other base image.
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+
 # ── Stage 2: python deps ───────────────────────────────────────────────────
 # Kept separate so the toolchain needed to compile wheels never ships.
 FROM python:3.12.16-slim AS pydeps
@@ -67,8 +71,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential libpq-dev \
  && rm -rf /var/lib/apt/lists/*
 
-COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir --prefix=/install -r /tmp/requirements.txt
+# uv.lock pins every package, transitive ones included, with hashes: pip checks
+# each download against them. --no-dev keeps the test tooling out of the image.
+COPY --from=uv /uv /usr/local/bin/uv
+COPY backend/pyproject.toml backend/uv.lock /tmp/deps/
+RUN uv export --directory /tmp/deps --frozen --no-dev --no-emit-project \
+        --output-file /tmp/requirements.txt \
+ && pip install --no-cache-dir --prefix=/install -r /tmp/requirements.txt
 
 # ── Stage 3: runtime ───────────────────────────────────────────────────────
 FROM python:3.12.16-slim

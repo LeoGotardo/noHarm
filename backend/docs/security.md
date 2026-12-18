@@ -609,7 +609,7 @@ never from the request.
 
 **What it is:** A vulnerability in a third-party package (e.g. a CVE in `cryptography`, `PyJWT`, or `FastAPI`) can compromise the entire application, regardless of how well the application code is written.
 
-**Current state:** Dependencies are pinned to specific versions in `requirements.txt`, which prevents unexpected breaking changes, but also means security patches are not applied automatically.
+**Current state:** Every dependency, transitive ones included, is pinned to a version and its hashes in `uv.lock`, which prevents unexpected breaking changes, but also means security patches are not applied automatically.
 
 **In place:** `.github/workflows/security.yml` runs `pip-audit --strict` on
 every push to `main`, every pull request and every Monday — independently of
@@ -619,10 +619,10 @@ the deploy workflow, so it keeps running while that one is manual.
 
 - [x] Dependabot (the root `.github/dependabot.yml`): weekly pip/npm, monthly actions and base images
 - [ ] Review and update pinned versions at least monthly; prioritise security releases immediately
-- [x] Test tooling moved to `requirements-dev.txt`; the image installs `requirements.txt` only
+- [x] Test tooling in the `dev` group of `pyproject.toml`; the image installs the lock with `--no-dev`
 - [x] The front end runs `npm audit` in its own `security.yml` — production dependencies fail the build. Both audits are clean as of 2026-10-01
 
-**Where to implement:** `.github/workflows/`, `requirements.txt`
+**Where to implement:** `.github/workflows/`, `pyproject.toml` / `uv.lock`
 
 ---
 
@@ -1085,7 +1085,7 @@ the table, so without them each read is a sequential scan.
 | Degraded rate limiter reported on the board and to admins | §8.2 | `limiter.py`, `main.py` |
 | WebSocket cap evicts the oldest socket; self-healing | §6.1 | `websocket/rateLimiter.py` |
 | `AuditType` enum; block/unblock audited | §7.5 | `core/auditTypes.py` |
-| `requirements-dev.txt`, Dependabot, gitleaks (hook + CI); npm audit clean | §9 | whole repository |
+| `uv.lock` with hashes and a `dev` group, Dependabot, gitleaks (hook + CI); npm audit clean | §9 | whole repository |
 
 ### Pending ⬜
 
@@ -1118,7 +1118,7 @@ Kept so they are not re-added by the next audit:
 
 ## Dependency Reference
 
-Security-critical packages and their purpose, as pinned in `requirements.txt`:
+Security-critical packages and their purpose, as pinned in `uv.lock`:
 
 | Package | Version | Purpose |
 |---------|---------|---------|
