@@ -3,11 +3,8 @@
 # dependencies
 node_modules/
 
-# Expo
-.expo/
+# Build output
 dist/
-web-build/
-expo-env.d.ts
 
 # Native
 .kotlin/
@@ -32,6 +29,7 @@ yarn-error.*
 
 # local env files
 .env*.local
+prod.env
 
 # typescript
 *.tsbuildinfo
