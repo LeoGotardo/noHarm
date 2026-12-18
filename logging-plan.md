@@ -693,7 +693,10 @@ As contagens por job (`purged`, `skipped`…) ficam na linha `JOB_COMPLETED`.
 ## 5.4. nginx
 
 Sem exporter. A linha JSON por requisição (§9) já tem status, tempo de upstream
-e área, e os erros de upstream vão para o `error_log` (stderr). O `stub_status`
+e área. O `error_log` local fica em `crit`, não em `warn` como em produção: uma
+linha de erro cita a linha da requisição inteira, e o token do socket vai na
+query (`/ws/socket.io/?token=…`). Uma falha de upstream aparece como 502, com
+`upstream_status`, na linha de acesso. O `stub_status`
 só entra se fizer falta.
 
 # 6. Traces
@@ -974,7 +977,18 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
 
 **Resultado:** toda saída da API e dos jobs é JSON filtrado, ainda sem overlay.
 
-## Fase 2: nginx e correlação
+## Fase 2: nginx e correlação (passos 1 a 3 em 2026-12-18; o 4 pendente)
+
+- `nginx:1.31.6-alpine`, `container_name: noharm-nginx`; `nginx -t` passa, e
+  o `docker compose config` das duas files junta os quatro serviços.
+- O passo 3 foi validado sem o stack, com o `run.py` local sem banco e o nginx
+  em `--network host` (o ufw bloqueia bridge → host): o `X-Request-ID` da
+  resposta, a linha do nginx e a da API trazem o mesmo id; um id forjado pelo
+  cliente é trocado; nenhuma linha tem caminho, query nem IP completo; o
+  `/health` não gera linha.
+- O passo 4 precisa do stack dev com banco, e o `.secrets.toml` local não
+  existe mais.
+
 
 1. `compose.observability.yaml` com o primeiro serviço, o nginx
    (`127.0.0.1:8081`), montando o `nginx.local.conf` da §9 e o

@@ -1,0 +1,20 @@
+# Local observability test (logging-plan.md). Never deployed, and never with
+# compose.prod.yaml: it reads prod.env.
+#
+#   docker compose -f compose.yaml -f compose.observability.yaml up -d
+#
+# Every port is bound to 127.0.0.1.
+services:
+  # The API behind an nginx shaped like production's, so a request_id joins
+  # the nginx line, the API lines and the response.
+  nginx:
+    image: nginx:1.31.6-alpine
+    container_name: noharm-nginx
+    # nginx resolves `app` when it starts and refuses to start without it.
+    depends_on:
+      - app
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ./observability/nginx.local.conf:/etc/nginx/nginx.conf:ro
+      - ./proxy_headers.conf:/etc/nginx/proxy_headers.conf:ro
