@@ -27,7 +27,7 @@ dependencies = [
     "limits==5.8.0",
     "Mako==1.4.3",
     "MarkupSafe==3.0.4",
-    "packaging==26.1",
+    "packaging==26.4",
     "psycopg2-binary==2.9.11",
     "pycparser==3.12",
     "pycryptodome==3.23.0",
