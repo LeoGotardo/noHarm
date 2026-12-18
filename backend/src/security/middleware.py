@@ -112,15 +112,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     _DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        try:
-            response = await call_next(request)
-        except Exception:
-            # Log here (this is the innermost frame that still sees the original
-            # traceback) and re-raise so ServerErrorMiddleware can build the
-            # response through the app's exception handler, which includes the
-            # traceback in dev. Swallowing it here made every 500 invisible.
-            logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-            raise
+        # An exception passes through to ServerErrorMiddleware, whose handler
+        # logs it once (UNHANDLED_EXCEPTION) and files it in tb_14.
+        response = await call_next(request)
 
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"]        = "DENY"

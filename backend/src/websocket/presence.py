@@ -44,7 +44,7 @@ async def add(userId: str, sid: str) -> None:
         await _redis.sadd(key, sid)  # type: ignore[misc]
         await _redis.expire(key, _TTL_SECONDS)
     except Exception:
-        logger.exception("could not record presence for %s", userId)
+        logger.exception("could not record presence")
 
 
 async def remove(userId: str, sid: str) -> None:
@@ -52,14 +52,14 @@ async def remove(userId: str, sid: str) -> None:
     try:
         await _redis.srem(_key(userId), sid)  # type: ignore[misc]
     except Exception:
-        logger.exception("could not clear presence for %s", userId)
+        logger.exception("could not clear presence")
 
 
 async def isOnline(userId: str) -> bool:
     try:
         return bool(await _redis.exists(_key(userId)))
     except Exception:
-        logger.exception("could not read presence for %s", userId)
+        logger.exception("could not read presence")
         return False
 
 

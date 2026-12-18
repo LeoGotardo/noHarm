@@ -1,22 +1,16 @@
 from infrastructure.database.repositories.errorLogRepository import ErrorLogRepository
 from domain.entities.errorLog import ErrorLog
-from core.database import Database
+from core.database import Database, database
+from core.logging import fingerprint
 from websocket.emitter import notifyAdmins
 
 from datetime import datetime, timezone
 from typing import Optional
-import hashlib
 import logging
 import traceback as tb
 
 
 logger = logging.getLogger("noharm")
-
-# How much of the traceback identifies the fault. The last frames are where it
-# broke; everything above is how the request got there, which differs between
-# two hits of the same bug (a different route, a different middleware order)
-# and would split one fault into many rows.
-_FINGERPRINT_FRAMES = 3
 
 # A traceback is stored to be read, not scrolled. Anything past this is almost
 # always the same framework stack repeated.
@@ -41,20 +35,8 @@ class ErrorLogService:
         self.database: Database = db
         self.repository = ErrorLogRepository(self.database)
 
-    @staticmethod
-    def fingerprint(exc: BaseException, path: str) -> str:
-        """What makes two failures the same failure.
-
-        The exception type, the route, and the bottom few frames by file and
-        line. Deliberately not the message: "User 3f2a not found" and "User
-        91bc not found" are one bug, and keying on the text would file them as
-        two — and would put a user id in a column that is meant to be safe to
-        read.
-        """
-        frames = tb.extract_tb(exc.__traceback__)[-_FINGERPRINT_FRAMES:]
-        where = "|".join(f"{f.filename}:{f.lineno}" for f in frames)
-        seed = f"{type(exc).__name__}|{path}|{where}"
-        return hashlib.sha256(seed.encode("utf-8")).hexdigest()
+    # The log line of a fault carries the same value, so the two can be joined.
+    fingerprint = staticmethod(fingerprint)
 
     def capture(
         self,
@@ -99,3 +81,41 @@ class ErrorLogService:
             # request fails. stdout is where every one of these went before the
             # table existed, so it is the right floor to fall back to.
             logger.warning("error log capture failed", exc_info=True)
+
+
+def recordFault(
+    exc: BaseException,
+    *,
+    kind: str,
+    method: str,
+    path: str,
+    statusCode: int,
+    userId: Optional[str] = None,
+) -> str:
+    """Capture a fault on a session of its own, and return its fingerprint.
+
+    Its own session because the caller's has very likely just been rolled
+    back, and because `tb_14`'s policy passes only for a session with no RLS
+    context — which a fresh one is. Never raises: it runs inside exception
+    handlers, where a new exception would replace the one being reported.
+
+    The fingerprint is returned even when the capture failed, so the log line
+    still carries it.
+    """
+    from api.dependencies.database import _DbProxy
+
+    session = None
+    try:
+        session = database.session
+        ErrorLogService(_DbProxy(session)).capture(
+            exc, kind=kind, method=method, path=path, statusCode=statusCode, userId=userId,
+        )
+    except Exception:
+        logger.warning("could not record error", exc_info=True)
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
+    return fingerprint(exc, path)

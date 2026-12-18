@@ -161,7 +161,7 @@ def emit(event: str, data: Any, room: str, skipSid: Optional[str] = None) -> Non
 
         _schedule(sio.emit(event, payload, room=room, skip_sid=skipSid))
     except Exception:
-        logger.exception("failed to schedule '%s' emit to room %s", event, room)
+        logger.exception("failed to schedule '%s' emit to a room", event)
 
 
 # ── chat fan-out ──────────────────────────────────────────────────────────────
@@ -277,7 +277,7 @@ def notifyFriendship(event: str, actorId: Any, targetId: Any) -> None:
     try:
         _schedule(_friendshipEmit(event, actor, target))
     except Exception:
-        logger.exception("failed to schedule '%s' emit to user %s", event, target)
+        logger.exception("failed to schedule '%s' emit to a user", event)
 
 
 # ── community ─────────────────────────────────────────────────────────────────

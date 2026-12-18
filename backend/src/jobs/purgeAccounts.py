@@ -32,6 +32,7 @@ import logging
 import sys
 
 from core.config import config
+from jobs import runJob
 from core.database import database
 from infrastructure.database.repositories.userRepository import UserRepository
 from infrastructure.external.firebaseApp import getFirebaseApp
@@ -113,18 +114,11 @@ def purgeExpiredAccounts() -> int:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [purge-accounts] %(levelname)s %(message)s",
-    )
-
-    try:
+    def body():
         failures = purgeExpiredAccounts()
-    except Exception:
-        logger.exception("purge run aborted")
-        return 1
+        return (1 if failures else 0), {"failed": failures}
 
-    return 1 if failures else 0
+    return runJob("purge-accounts", body)
 
 
 if __name__ == "__main__":

@@ -85,6 +85,12 @@ import pytest
 from unittest.mock import patch
 from core.config import config
 
+# ── 4. Strict logging ─────────────────────────────────────────────────────────
+# A log event missing from core/logEvents.py, or a field it does not declare,
+# raises here instead of being dropped, so the test of whoever added it fails.
+import core.logging
+core.logging.STRICT = True
+
 
 @pytest.fixture
 def mock_db():

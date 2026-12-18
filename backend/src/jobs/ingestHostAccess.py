@@ -56,6 +56,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from core.database import database
+from jobs import runJob
 from domain.entities.errorLog import HostAccess
 from infrastructure.database.repositories.hostAccessRepository import HostAccessRepository
 from websocket.emitter import notifyAdmins
@@ -176,22 +177,9 @@ def ingest(lines) -> dict:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [ingest-host-access] %(levelname)s %(message)s",
-    )
-
-    try:
-        result = ingest(sys.stdin)
-    except Exception:
-        logger.exception("host access ingestion aborted")
-        return 1
-
-    logger.info(
-        "%s new login(s), %s already recorded, %s failed attempt(s) not stored, %s line(s) ignored",
-        result["stored"], result["duplicates"], result["failures"], result["unparsed"],
-    )
-    return 0
+    # stored: new logins; duplicates: already recorded; failures: failed
+    # attempts, counted and not stored; unparsed: lines ignored.
+    return runJob("ingest-host-access", lambda: (0, ingest(sys.stdin)))
 
 
 if __name__ == "__main__":

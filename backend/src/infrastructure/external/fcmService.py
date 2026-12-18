@@ -1,8 +1,10 @@
 import logging
 
+from core.logging import getLogger
 from infrastructure.external.firebaseApp import getFirebaseApp
 
 logger = logging.getLogger(__name__)
+log = getLogger()
 
 
 # The push categories a user can switch off, each the name of a column on
@@ -32,8 +34,10 @@ def sendPushToUser(user_id: str, title: str, body: str, category: str | None = N
         devices = query.all()
         tokens = [d.device_fcm for d in devices]
         sendPush(tokens, title, body)
-    except Exception as e:
-        logger.error(f"sendPushToUser failed for {user_id}: {e}")
+    except Exception:
+        # Neither the user id nor the message: the message of a query error
+        # carries its parameters.
+        logger.exception("sendPushToUser failed")
     finally:
         db.close()
 
@@ -58,4 +62,4 @@ def sendPush(tokens: list[str], title: str, body: str) -> None:
         if response.failure_count:
             logger.warning(f"FCM: {response.failure_count}/{len(tokens)} tokens failed")
     except Exception as e:
-        logger.error(f"FCM send failed: {e}")
+        log.error("EXTERNAL_CALL_FAILED", service="fcm", error_code=type(e).__name__)

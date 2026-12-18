@@ -203,7 +203,7 @@ e atributos de span (§6).
 ## 3.3. Camada de privacidade
 
 Arquivo novo: `backend/src/core/logging.py`. Uma única função,
-`configureLogging(service, job=None, strict=False)`, **substitui as sete chamadas
+`configureLogging(service, job=None, level=INFO)`, **substitui as sete chamadas
 de `logging.basicConfig`**:
 
 - `src/main.py:48`;
@@ -219,8 +219,10 @@ bibliotecas de terceiros.
 
 Cadeia de processadores:
 
-1. **Contexto:** `merge_contextvars` (`request_id`, `connection_id`,
-   `job_run_id`), `trace_id` do span ativo, timestamp, nível, `service` e
+1. **Contexto:** só `request_id`, `connection_id` e `job_run_id` são copiados
+   do contexto do structlog (não o `merge_contextvars` inteiro, que levaria
+   qualquer outra variável vinculada a um evento do catálogo depois da
+   allowlist), `trace_id` do span ativo, timestamp, nível, `service` e
    `environment`.
 2. **Eventos do catálogo** (structlog):
    - um evento desconhecido vira `LOG_SCHEMA_VIOLATION` com o nome tentado;
@@ -231,9 +233,10 @@ Cadeia de processadores:
    com `logger` e `message`. A mensagem passa por redação e é truncada em 300
    caracteres. A redação troca por `[redacted]` e-mails, padrões de JWT
    (`eyJ…\.…\.…`), `Bearer …`, sequências hex ou base64 de 32+ caracteres, UUIDs
-   e IPs.
+   IPs e uids do Firebase (20+ letras e dígitos, com os dois).
 4. **Exceções:** o `exc_info` é substituído por `exception_type` + `fingerprint`,
-   reaproveitando `ErrorLogService.fingerprint`. O traceback nunca é renderizado
+   calculado por `core.logging.fingerprint`, que o `ErrorLogService` passou a
+   usar. O traceback nunca é renderizado
    no stdout.
 5. **Limites:** strings com até 200 caracteres e sem caracteres de controle (o
    `JSONRenderer` já escapa as quebras de linha).
@@ -244,7 +247,7 @@ contextvar das rotas de recuperação está ligado (§4.1).
 
 Modos de falha:
 
-- **Testes (`strict=True`, passado pelo `conftest.py`):** violação de schema
+- **Testes (`core.logging.STRICT = True`, no `conftest.py`):** violação de schema
   levanta exceção, para quebrar o teste de quem introduziu o campo.
 - **Qualquer servidor rodando, dev incluído:** descarta o campo, emite
   `LOG_SCHEMA_VIOLATION` e segue. Um log nunca derruba uma requisição.
@@ -255,8 +258,11 @@ Níveis das bibliotecas:
   requisição vem do nginx e do middleware.
 - `log_config=None` no `uvicorn.run`. Sem isso o uvicorn instala os próprios
   handlers e `uvicorn.error` escapa da cadeia.
-- `sqlalchemy.engine`, `firebase_admin`, `urllib3` e `opentelemetry` em
-  `WARNING`.
+- `sqlalchemy.engine`, `firebase_admin`, `urllib3`, `httpx`, `httpcore` e
+  `opentelemetry` em `WARNING` (o `httpx` registra cada URL que chama, query
+  incluída).
+- `uvicorn`, `uvicorn.error`, `engineio.server` e `socketio.server` perdem os
+  handlers próprios e passam pela cadeia; os dois do Socket.IO em `ERROR`.
 
 **A allowlist por evento é a proteção principal, e a redação por regex é uma
 camada complementar.** As duas valem juntas para o código legado até ele migrar
@@ -778,7 +784,7 @@ contagens discretas em colunas, não em linha.
 | `backend/docker/compose.observability.yaml` | Novo: nginx, Prometheus, exporters, Pushgateway, Alloy, Loki, Tempo, Grafana e Mailpit; `environment` e `logging` do `app`; `command` do Redis |
 | `backend/docker/observability/` | Novo: `nginx.local.conf`, `prometheus.yml`, `alloy/config.alloy`, `loki.yaml`, `tempo.yaml`, provisionamento do Grafana (datasources, dashboards, regras, contact point SMTP → Mailpit) |
 | `backend/pyproject.toml`, `uv.lock` | `prometheus-client`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp`, `opentelemetry-instrumentation-fastapi` (Fase 4; o `structlog` já está) |
-| `backend/tests/conftest.py` | `configureLogging(..., strict=True)` |
+| `backend/tests/conftest.py` | `core.logging.STRICT = True` |
 | `backend/tests/unit/test_logging_privacy.py` | Testes da Fase 1 |
 | `backend/tests/unit/test_metrics.py` | Catálogo de labels e ausência de ids no `/metrics` |
 | `backend/docs/logging.md` | Novo: catálogo, regras da seção 3 e como investigar |
@@ -898,7 +904,41 @@ Ambiente local: `cd backend && uv sync` cria o `.venv`, e
 define o ambiente e faz mock do banco). Não passar variáveis de ambiente por
 cima: elas sobrescrevem as do `conftest.py` e quebram dezenas de testes.
 
-## Fase 1: fundação de logging
+## Fase 1: fundação de logging (concluída em 2026-12-18)
+
+Feita na `feat/logging`. O que saiu diferente do roteiro abaixo:
+
+- O modo strict é a flag de módulo `core.logging.STRICT`, ligada pelo
+  `conftest.py`, e não um parâmetro: o `main.py` chama `configureLogging` no
+  import e desligaria o strict de quem o ligou antes.
+- O `tb_14` passou a arquivar a falha pelo **template** da rota, não pelo
+  caminho real. O `fingerprint` é um hash que inclui esse caminho; com o
+  caminho real, o hash de `/users/<uid>` levava a um uid por força bruta, e a
+  linha de log deixava de ser anônima (§3.6). Muda o agrupamento: falhas da
+  mesma rota com ids diferentes viram uma linha só.
+- Um helper só, `jobs.runJob`, faz `configureLogging`, `job_run_id`,
+  `JOB_STARTED`/`JOB_COMPLETED`/`JOB_FAILED` e o `tb_14` dos seis jobs.
+  `JOB_COMPLETED` leva `exit_code`.
+- Erros de handler de websocket são capturados num `_trigger_event`
+  sobrescrito em `socketManager.py` (método privado do python-socketio,
+  marcado `shortcut:` no código). Nenhum handler usa ack, então engolir a
+  exceção não muda nada para o cliente.
+- O `logger.exception` do `SecurityHeadersMiddleware` saiu: um 500 gerava duas
+  linhas de erro com fingerprints diferentes.
+- As mensagens legadas que levavam ids (`rateLimiter`, `presence`, `emitter`,
+  `reportService`, `fcmService`) perderam o id na origem, em vez de depender
+  da redação.
+- **Conflito com a decisão 7:** o `purgeAccounts` continua escrevendo o id da
+  conta purgada, e a redação do `LIB_LOG` o troca por `[redacted]` (quando o
+  uid tem letra e dígito, quase sempre). Neste teste o id não aparece. Se um
+  dia for para produção, decidir entre a decisão 7 e a §3.2.
+- Ficaram para fases seguintes, declarados no catálogo mas sem emissão:
+  `AUDIT_RECORDED`, `LOGIN_REFUSED`, `RATE_LIMIT_EXCEEDED`,
+  `FIREBASE_AUTH_ERROR`, `DB_ERROR`, `DB_POOL_EXHAUSTED`, `SLOW_QUERY` e
+  `EXTERNAL_TIMEOUT`.
+
+Roteiro original:
+
 
 1. `core/logging.py` (`configureLogging`) e `core/logEvents.py` (catálogo).
 2. Trocar as sete chamadas de `basicConfig`.
@@ -1006,7 +1046,8 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
 - [x] `feat/logging` recriada a partir da `master` (2026-12-18).
 - [x] Dependências no uv, num PR mergeado na `master`: as duas imagens buildam e
       o `pip-audit` do CI passa (PR #83).
-- [ ] `grep -rn basicConfig backend/src` só encontra `core/logging.py`.
+- [x] `grep -rn basicConfig backend/src` só encontra `core/logging.py` (e só
+      em comentário; um teste garante).
 - [ ] `pytest tests/unit/test_logging_privacy.py tests/unit/test_metrics.py`
       passa.
 - [ ] Uma requisição pelo nginx traz `X-Request-ID`, e esse id aparece numa
@@ -1026,7 +1067,7 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
 - [ ] Cada regra da §10 entregou um e-mail no Mailpit (forçada).
 - [ ] O app sobe, e a suíte e2e passa, sem o overlay.
 - [ ] O `legalContent.js` não mudou.
-- [ ] `backend/docs/logging.md` escrito.
+- [x] `backend/docs/logging.md` escrito.
 
 # 13. Resultado esperado
 

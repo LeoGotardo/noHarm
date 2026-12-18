@@ -13,8 +13,10 @@ Events (server → client): new_message, messages_read, message_read,
 """
 
 import logging
+import time
 
 import socketio
+from structlog.contextvars import bound_contextvars
 from urllib.parse import parse_qs
 
 # python-socketio only forwards the refusal reason to the client when the
@@ -29,8 +31,14 @@ from api.dependencies.auth import jwtHandler, getAccountStatus
 from core.config import config
 from websocket import presence
 from websocket.rateLimiter import WsConnectionLimiter
+from core.logging import getLogger
+from core.logEvents import EVENTS
 
 logger = logging.getLogger(__name__)
+log = getLogger()
+
+_HANDLED = EVENTS["WS_HANDLER_ERROR"]["socket_event"]
+_REFUSALS = EVENTS["WS_REFUSED"]["reason"]
 
 _REJECTED_STATUSES = {
     config.STATUS_CODES["deleted"],
@@ -61,7 +69,38 @@ def _buildClientManager() -> socketio.AsyncRedisManager | None:
         return None
 
 
-sio = socketio.AsyncServer(
+class _Server(socketio.AsyncServer):
+    """Every event runs under its connection_id, and a handler that raises is
+    filed in tb_14 and logged as WS_HANDLER_ERROR (logging-plan.md, §4.4).
+
+    Without this the exception reached engineio, which printed the traceback
+    and filed nothing. Swallowing it changes nothing for the client: no
+    handler is called with an ack, so none was ever sent.
+
+    shortcut: overrides python-socketio's private `_trigger_event` (pinned in
+    uv.lock); re-check it when bumping python-socketio.
+    """
+
+    async def _trigger_event(self, event, namespace, *args):
+        with bound_contextvars(connection_id=args[0]):
+            try:
+                return await super()._trigger_event(event, namespace, *args)
+            except ConnectionRefusedError as exc:
+                reason = exc.args[0] if exc.args and exc.args[0] in _REFUSALS else "other"
+                log.info("WS_REFUSED", reason=reason)
+                raise
+            except Exception as exc:
+                if event not in _HANDLED:
+                    raise
+                from domain.services.errorLogService import recordFault
+
+                fp = recordFault(exc, kind="ws", method="WS", path=event, statusCode=500)
+                log.error("WS_HANDLER_ERROR", socket_event=event,
+                          exception_type=type(exc).__name__, fingerprint=fp)
+                return None
+
+
+sio = _Server(
     async_mode="asgi",
     client_manager=_buildClientManager(),
     cors_allowed_origins=config.ALLOWED_ORIGINS,
@@ -100,7 +139,7 @@ async def connect(sid: str, environ: dict, auth: dict | None):
     if status is None or status in _REJECTED_STATUSES:
         raise ConnectionRefusedError("account_unavailable")
 
-    await sio.save_session(sid, {"userId": userId})
+    await sio.save_session(sid, {"userId": userId, "connectedAt": time.monotonic()})
     await presence.add(userId, sid)
     await sio.enter_room(sid, f"user_{userId}")
 
@@ -108,17 +147,22 @@ async def connect(sid: str, environ: dict, auth: dict | None):
     # connection is the device the person is holding. The evicted client is
     # told why before it is dropped, so it does not mistake it for a failure.
     for oldSid in await _connectionLimiter.admit(userId, sid):
+        log.info("WS_SESSION_REPLACED", connection_id=oldSid)
         try:
             await sio.emit("session_replaced", {}, to=oldSid)
             await sio.disconnect(oldSid)
         except Exception:
-            logger.warning("could not evict socket %s", oldSid, exc_info=True)
+            logger.warning("could not evict a socket", exc_info=True)
+
+    log.info("WS_CONNECTED")
 
 
 @sio.event
 async def disconnect(sid: str):
     session = await sio.get_session(sid)
     userId: str | None = session.get("userId")
+    if "connectedAt" in session:
+        log.info("WS_DISCONNECTED", duration_s=round(time.monotonic() - session["connectedAt"], 1))
     if userId:
         await _connectionLimiter.onDisconnect(userId, sid)
         await presence.remove(userId, sid)

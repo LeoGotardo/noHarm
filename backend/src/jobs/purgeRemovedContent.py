@@ -28,6 +28,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from core.config import config
+from jobs import runJob
 from core.database import database
 from infrastructure.database.repositories.postCommentRepository import PostCommentRepository
 from infrastructure.database.repositories.postRepository import PostRepository
@@ -80,18 +81,11 @@ def purgeRemovedContent() -> tuple[int, int]:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [purge-removed-content] %(levelname)s %(message)s",
-    )
+    def body():
+        posts, comments = purgeRemovedContent()
+        return 0, {"posts": posts, "comments": comments}
 
-    try:
-        purgeRemovedContent()
-    except Exception:
-        logger.exception("removed content purge run aborted")
-        return 1
-
-    return 0
+    return runJob("purge-removed-content", body)
 
 
 if __name__ == "__main__":

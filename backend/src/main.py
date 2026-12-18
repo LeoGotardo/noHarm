@@ -12,9 +12,16 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from exceptions.baseExceptions import NoHarmException
 from core.config import config
+from core.logging import configureLogging, getLogger
+
+# Before the imports below: some modules log while loading (security.clientIp
+# reads TRUSTED_PROXIES), and a line written before this goes out unfiltered.
+configureLogging("api", level=logging.DEBUG if config.DEBUG else logging.INFO)
+
 from core.database import database
 from api.dependencies.database import _DbProxy
-from domain.services.errorLogService import ErrorLogService
+from domain.services.errorLogService import ErrorLogService, recordFault
+from core.requestContext import RequestContextMiddleware, routeOf
 from security.middleware import (
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
@@ -45,11 +52,8 @@ from websocket.socketManager import socketApp
 from websocket import emitter
 
 
-logging.basicConfig(
-    level=logging.DEBUG if config.DEBUG else logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
 logger = logging.getLogger("noharm")
+log = getLogger()
 
 
 app = FastAPI(
@@ -57,6 +61,16 @@ app = FastAPI(
     version="1.0.0",
     debug=config.DEBUG
 )
+
+
+@app.on_event("startup")
+async def _announceStart():
+    log.info("APP_STARTED", version=app.version)
+
+
+@app.on_event("shutdown")
+async def _announceShutdown():
+    log.info("APP_SHUTDOWN")
 
 
 @app.on_event("startup")
@@ -127,6 +141,9 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
+# Last, so it is the outermost: everything above runs under its request id.
+app.add_middleware(RequestContextMiddleware)
+
 app.include_router(authRouter)
 app.include_router(userRouter)
 app.include_router(chatRouter)
@@ -172,48 +189,43 @@ def _errorCodeFor(statusCode: int) -> str:
     return _STATUS_ERROR_CODES.get(statusCode, "INTERNAL_ERROR" if statusCode >= 500 else "ERROR")
 
 
-def _recordError(request: Request, exc: BaseException, *, kind: str, statusCode: int) -> None:
-    """Persist the fault behind a 5xx, on a session of its own.
+def _fault(request: Request, exc: BaseException, *, kind: str, statusCode: int) -> None:
+    """Log a 5xx (UNHANDLED_EXCEPTION) and file it in tb_14 under one fingerprint.
 
-    Its own session because the request's has very likely just been rolled
-    back, and because `tb_14`'s policy passes only for a session with no RLS
-    context — which a fresh one is.
+    The route template, not the path, in both: the path carries other people's
+    ids, and the fingerprint is a hash of it. The request id comes from
+    request.state because the Exception handler runs outside every user
+    middleware, after their context is gone.
 
-    Wrapped whole: this runs inside an exception handler, and an exception
-    raised here would replace the error the client is about to be told about
-    with a different one. `ErrorLogService.capture` is fail-open too; this is
-    the belt to its braces, covering the session itself failing to open.
+    Neither the message nor the traceback reaches the log: either can carry a
+    statement's parameters. Both go to tb_14, encrypted, and show on the admin
+    board.
     """
-    session = None
-    try:
-        session = database.session
-        ErrorLogService(_DbProxy(session)).capture(
-            exc,
-            kind=kind,
-            method=request.method,
-            path=str(request.url.path),
-            statusCode=statusCode,
-            userId=getattr(request.state, "userId", None),
-        )
-    except Exception:
-        logger.warning("could not record error", exc_info=True)
-    finally:
-        if session is not None:
-            try:
-                session.close()
-            except Exception:
-                pass
+    route = routeOf(request.scope)
+    fp = recordFault(
+        exc,
+        kind=kind,
+        method=request.method,
+        path=route,
+        statusCode=statusCode,
+        userId=getattr(request.state, "userId", None),
+    )
+    log.error(
+        "UNHANDLED_EXCEPTION",
+        method=request.method,
+        route=route,
+        status_code=statusCode,
+        exception_type=type(exc).__name__,
+        fingerprint=fp,
+        request_id=getattr(request.state, "requestId", None),
+    )
 
 
 @app.exception_handler(NoHarmException)
 def noHarmExceptionHandler(request: Request, exc: NoHarmException):
     headers = _corsHeaders(request)
     if exc.statusCode >= 500:
-        # Not the message nor the traceback: either can carry a statement's
-        # parameters. Both go to tb_14, encrypted, and show on the admin board.
-        logger.error("%s %s → %s %s", request.method, request.url.path, exc.statusCode, exc.errorCode,
-                     exc_info=exc if _IS_DEV else None)
-        _recordError(request, exc, kind="domain", statusCode=exc.statusCode)
+        _fault(request, exc, kind="domain", statusCode=exc.statusCode)
         if not _IS_DEV:
             return JSONResponse(status_code=exc.statusCode, content=_GENERIC_500, headers=headers)
     return JSONResponse(status_code=exc.statusCode, content=exc.toDict(), headers=headers)
@@ -230,11 +242,9 @@ def httpExceptionHandler(request: Request, exc: StarletteHTTPException):
         content["details"] = detail
     if exc.status_code >= 500:
         # Routes re-raise NoHarmException as HTTPException(detail=e.message), so
-        # a repository failure arrives here as SQL and parameters: same rule as
-        # noHarmExceptionHandler, in the log and in the response.
-        logger.error("%s %s → %s", request.method, request.url.path, exc.status_code,
-                     exc_info=exc if _IS_DEV else None)
-        _recordError(request, exc, kind="http", statusCode=exc.status_code)
+        # a repository failure arrives here as SQL and parameters: kept out of
+        # the log by _fault and out of the response below.
+        _fault(request, exc, kind="http", statusCode=exc.status_code)
         if not _IS_DEV:
             return JSONResponse(status_code=exc.status_code, content=_GENERIC_500, headers=headers)
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
@@ -257,10 +267,12 @@ def validationExceptionHandler(request: Request, exc: RequestValidationError):
 @app.exception_handler(Exception)
 def genericExceptionHandler(request: Request, exc: Exception):
     headers = _corsHeaders(request)
-    # Type only, for the reason in noHarmExceptionHandler.
-    logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path,
-                 exc_info=exc if _IS_DEV else None)
-    _recordError(request, exc, kind="unhandled", statusCode=500)
+    # This response leaves through ServerErrorMiddleware, outside the request
+    # context middleware that adds the header to every other one.
+    requestId = getattr(request.state, "requestId", None)
+    if requestId:
+        headers["X-Request-ID"] = requestId
+    _fault(request, exc, kind="unhandled", statusCode=500)
     if _IS_DEV:
         import traceback
         return JSONResponse(

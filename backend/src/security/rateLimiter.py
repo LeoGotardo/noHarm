@@ -258,7 +258,7 @@ class IpRateLimiter:
                 _member(),
             )
         except Exception:
-            logger.exception("rate limit store unreachable — allowing request for %s", ip)
+            logger.exception("rate limit store unreachable — allowing the request")
             return True, None, 0
 
         if int(allowed) == 1:
@@ -277,7 +277,7 @@ class IpRateLimiter:
                 f"{self._PREFIX}strikes:{ip}",
             )
         except Exception:
-            logger.exception("could not reset rate limit state for %s", ip)
+            logger.exception("could not reset rate limit state")
 
 
 class LoginRateLimiter:
@@ -340,7 +340,7 @@ class LoginRateLimiter:
                 _member(),
             )
         except Exception:
-            logger.exception("login limit store unreachable — allowing attempt for %s", username)
+            logger.exception("login limit store unreachable — allowing the attempt")
             return True, None
 
         if int(allowed) == 1:
@@ -363,7 +363,7 @@ class LoginRateLimiter:
         try:
             self._redis.delete(f"{self._PREFIX}attempts:{username}")
         except Exception:
-            logger.exception("could not clear login attempts for %s", username)
+            logger.exception("could not clear login attempts")
 
 
     def attemptsRemaining(self, username: str) -> int:
@@ -380,7 +380,7 @@ class LoginRateLimiter:
             self._redis.zremrangebyscore(key, 0, cutoff)
             used = cast(int, self._redis.zcard(key))
         except Exception:
-            logger.exception("could not read login attempts for %s", username)
+            logger.exception("could not read login attempts")
             return self._MAX_ATTEMPTS
 
         return max(0, self._MAX_ATTEMPTS - int(used))
@@ -465,7 +465,7 @@ class ReportQuotaLimiter:
         except Exception:
             # Same posture as every other limiter here: a store that blinks must
             # not stop people reporting harassment.
-            logger.exception("report quota store unreachable — allowing report by %s", reporterId)
+            logger.exception("report quota store unreachable — allowing the report")
             return True, None
 
         if int(allowed) == 1:
@@ -496,7 +496,7 @@ class ReportQuotaLimiter:
         except Exception:
             # The report is already filed. Losing the accounting for it is worth
             # less than raising over it.
-            logger.exception("could not record report quota for %s", reporterId)
+            logger.exception("could not record report quota")
 
     def remaining(self, reporterId: str) -> tuple[int, int]:
         """(hour, day) allowance left — for a client that wants to say so."""
@@ -510,7 +510,7 @@ class ReportQuotaLimiter:
                 self._redis.zremrangebyscore(key, 0, now - windowMs)
                 used = cast(int, self._redis.zcard(key))
             except Exception:
-                logger.exception("could not read report quota for %s", reporterId)
+                logger.exception("could not read report quota")
                 used = 0
             out.append(max(0, maximum - int(used)))
 
@@ -588,7 +588,7 @@ class ContentQuotaLimiter:
                 str(self._max),
             )
         except Exception:
-            logger.exception("%s quota store unreachable — allowing %s", self._kind, userId)
+            logger.exception("%s quota store unreachable — allowing the request", self._kind)
             return True, 0
 
         if int(allowed) == 1:
@@ -609,4 +609,4 @@ class ContentQuotaLimiter:
                 _member(),
             )
         except Exception:
-            logger.exception("could not record %s quota for %s", self._kind, userId)
+            logger.exception("could not record %s quota", self._kind)

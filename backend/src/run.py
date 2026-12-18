@@ -31,4 +31,9 @@ if __name__ == "__main__":
         # the hop validation and the canonical form all stop happening and the
         # key becomes whatever uvicorn's parser returned. One resolver, ours.
         proxy_headers=False,
+        # main.py's configureLogging is the only logging config: uvicorn's own
+        # would print access lines (client IP, real path) and tracebacks
+        # around it. The per-request line is REQUEST_COMPLETED.
+        access_log=False,
+        log_config=None,
     )

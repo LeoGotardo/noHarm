@@ -554,7 +554,7 @@ class ReportService:
 
             self.evidenceRepository.createMany(items)
         except Exception:
-            logger.exception("evidence capture failed for report %s", report.id)
+            logger.exception("evidence capture failed")
 
     def _assertChatBetween(self, chatId: UUID, reporterId: str, reportedId: str) -> None:
         """Refuse a conversation that is not this pair's.

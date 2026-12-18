@@ -30,6 +30,7 @@ import logging
 import sys
 
 from core.config import config
+from jobs import runJob
 from core.database import database
 from infrastructure.database.repositories.errorLogRepository import ErrorLogRepository
 
@@ -75,18 +76,7 @@ def purgeStaleErrors() -> int:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [purge-errors] %(levelname)s %(message)s",
-    )
-
-    try:
-        purgeStaleErrors()
-    except Exception:
-        logger.exception("error purge run aborted")
-        return 1
-
-    return 0
+    return runJob("purge-errors", lambda: (0, {"deleted": purgeStaleErrors()}))
 
 
 if __name__ == "__main__":

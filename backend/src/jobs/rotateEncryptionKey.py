@@ -39,6 +39,7 @@ from sqlalchemy_utils import StringEncryptedType
 from sqlalchemy_utils.types.encrypted.encrypted_type import AesGcmEngine, InvalidCiphertextError
 
 from core.config import config
+from jobs import runJob
 import infrastructure.database.models  # noqa: F401 — registers every table
 from infrastructure.external.storageService import Base
 
@@ -127,37 +128,25 @@ def rotate(connection, oldKey: str, newKey: str, dryRun: bool = False) -> dict:
 
 
 def main(argv=None) -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [rotate-encryption-key] %(levelname)s %(message)s",
-    )
     argv = sys.argv[1:] if argv is None else argv
     dryRun = "--dry-run" in argv
 
-    oldKey = os.environ.get("DATABASE_ENCRYPTION_KEY_OLD")
-    newKey = config.DATABASE_ENCRYPTION_KEY
-    if not oldKey:
-        logger.error("DATABASE_ENCRYPTION_KEY_OLD is not set — nothing to rotate from")
-        return 1
-    if oldKey == newKey:
-        logger.error("the old and new keys are identical — set DATABASE_ENCRYPTION_KEY to the new key")
-        return 1
+    def body():
+        oldKey = os.environ.get("DATABASE_ENCRYPTION_KEY_OLD")
+        newKey = config.DATABASE_ENCRYPTION_KEY
+        if not oldKey:
+            logger.error("DATABASE_ENCRYPTION_KEY_OLD is not set — nothing to rotate from")
+            return 1, {}
+        if oldKey == newKey:
+            logger.error("the old and new keys are identical — set DATABASE_ENCRYPTION_KEY to the new key")
+            return 1, {}
 
-    try:
         engine = create_engine(config.DATABASE_URL_UNPOOLED)
         with engine.connect() as connection:
             totals = rotate(connection, oldKey, newKey, dryRun=dryRun)
-    except Exception:
-        logger.exception("rotation aborted")
-        return 1
+        return (1 if totals["undecryptable"] else 0), {"dry_run": dryRun, **totals}
 
-    logger.info(
-        "%s: %s rewritten, %s already under the new key, %s undecryptable",
-        "dry run" if dryRun else "done",
-        totals["rewritten"], totals["already"], totals["undecryptable"],
-    )
-    return 1 if totals["undecryptable"] else 0
-
+    return runJob("rotate-encryption-key", body)
 
 if __name__ == "__main__":
     sys.exit(main())

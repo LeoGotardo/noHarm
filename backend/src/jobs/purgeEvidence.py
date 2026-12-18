@@ -27,6 +27,7 @@ import logging
 import sys
 
 from core.config import config
+from jobs import runJob
 from core.database import database
 from infrastructure.database.repositories.reportEvidenceRepository import ReportEvidenceRepository
 
@@ -73,18 +74,7 @@ def purgeExpiredEvidence() -> int:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [purge-evidence] %(levelname)s %(message)s",
-    )
-
-    try:
-        purgeExpiredEvidence()
-    except Exception:
-        logger.exception("evidence purge run aborted")
-        return 1
-
-    return 0
+    return runJob("purge-evidence", lambda: (0, {"deleted": purgeExpiredEvidence()}))
 
 
 if __name__ == "__main__":
