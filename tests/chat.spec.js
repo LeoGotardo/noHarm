@@ -1,4 +1,4 @@
-/** TESTING.md → "Chat" (inclui realtime via Socket.IO) */
+/** Chat (inclui realtime via Socket.IO) */
 import { test, expect, openApp, openSecondApp, tab, tabBadge } from "./helpers/fixtures.js";
 import { getChats, makeFriends, sendMessage } from "./helpers/api.js";
 import { connectAs, emitMessage, emitTyping, joinChat } from "./helpers/socket.js";

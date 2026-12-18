@@ -1,4 +1,4 @@
-/** TESTING.md → "Friends" */
+/** Friends */
 import {
   test,
   expect,

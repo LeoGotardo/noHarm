@@ -10,8 +10,8 @@ The front end is at the root of this repository; the API it talks to is in
 [`backend/`](backend/) — FastAPI + PostgreSQL + Socket.IO. It used to be the
 separate `noHarmBack` repository and was merged in with its history; its tags
 from then are `backend-vX.Y.Z`. Its `docs/README.md` is the architecture and
-auth reference, its `CLAUDE.md` (local, gitignored there) the domain rules
-(RLS, moderation, account lifecycle, rate limits), and
+auth reference, `docs/security.md` the domain rules (business rules in §11, RLS
+in §12), `docs/operations.md` the runbook of the live server, and
 `docs/FRONTEND_DESIGN_BRIEF.md` the API shapes this app consumes.
 
 ## Commands
@@ -59,11 +59,11 @@ it makes and everything hanging off them (`tests/helpers/cleanup.js`, wired as
 delete and the only hard delete in the backend refuses anything inside its
 30-day grace window, so before this the suite left thousands of accounts behind.
 
-`tests/` is a Playwright suite that automates most of `TESTING.md`; see
-[`tests/README.md`](tests/README.md) for how it fakes the Google popup and what
-it assumes about the backend. `TESTING.md` remains the manual QA checklist,
-organised by domain in use-flow order — update it when adding/changing
-user-facing flows, and mark 🤖 what the suite covers.
+`tests/` is a Playwright suite; see [`tests/README.md`](tests/README.md) for
+how it fakes the Google popup and what it assumes about the backend. The specs
+are the record of what is covered. A user-facing flow that is added or changed
+gets a spec, or, when it cannot be automated, a line in `README.md` → Manual QA,
+grouped by why it cannot.
 
 Playwright reuses a dev server already listening on the configured port
 (`reuseExistingServer`), so if **another project** holds `:5173` the suite
@@ -91,9 +91,9 @@ the APK needs it, to the `ENV_MOBILE_LOCAL` secret of the release workflow.
 
 **Mobile**: Capacitor wraps the web build for iOS/Android. `@capacitor/push-notifications` for FCM/APNs, `@capacitor/local-notifications` for scheduled reminders.
 
-**Import aliases** (`vite.config.js`): `@components` → `src/components`, `@ui` → `src/ui`. Note `tsconfig.json` also declares `@/*` → `src/*`, but vite does **not** resolve it — `@/…` imports build-break. Use only `@components`/`@ui` or relative paths.
+**Import aliases** (`vite.config.js`): `@components` → `src/components`, `@ui` → `src/ui`. There is no `@/` alias: use these two or relative paths.
 
-**Expo leftovers**: the project was bootstrapped from an Expo template but is **not** Expo — it's Vite + React + Capacitor. `AGENTS.md` and `scripts/reset-project.js` have been removed; `README.md` was rewritten. (`assets/` is no longer theirs: it now holds the icon and splash sources, below.) What still lingers: `.vscode/extensions.json` (recommends `expo.vscode-expo-tools`) and `.claude/settings.json` (enables the Expo plugin).
+**Not Expo**: the project was bootstrapped from an Expo template but is Vite + React + Capacitor. Nothing of the template is left (`assets/` now holds the icon and splash sources, below).
 
 ### Layer diagram
 
@@ -156,7 +156,7 @@ services/ import from connectors/
 | `src/screens/badges/` | `BadgesScreen` (pushed from Profile — not a tab since Community took its place), `BadgeDetail` |
 | `src/screens/profile/` | `MyProfile`, `EditProfile`, `Settings` (+ `ThemePicker`, `SuggestionBox`, `LinkRow`, `ToggleRow`, `BroadcastSheet`), `DataAndPrivacy`, `ForcedRename` (shown instead of the app while a username reset is outstanding) |
 | `src/screens/legal/` | `legalContent.js` (the documents' text, in force since 2026-09-28, and the only place to edit them), `LegalDocument` (renders one, reached from Settings, the register screen and the gate — all three show the same page), `ConsentGate` (shown instead of the app while a consent is outstanding), `CrisisResources` + `crisisResources.js` (the numbers the "not medical care" clause points at — the one list in this folder that must be verified, not drafted) |
-| `src/screens/moderation/` | `ModerationQueue`, `ReportReview`, `SuspendSheet`, `WarnSheet`, `ProfileSanctionSheet` — admin only; the Settings row that opens them is absent for everyone else. **Known gap:** there is no screen to remove or restore a post or comment — the backend routes exist (`PUT /posts/{id}/remove` and friends) but `POSTS_PLAN.md`'s `RemoveContentSheet` was never built |
+| `src/screens/moderation/` | `ModerationQueue`, `ReportReview`, `SuspendSheet`, `WarnSheet`, `ProfileSanctionSheet` — admin only; the Settings row that opens them is absent for everyone else. **Known gap:** there is no screen to remove or restore a post or comment — the backend routes exist (`PUT /posts/{id}/remove` and friends) but the planned `RemoveContentSheet` was never built |
 | `src/screens/admin/` | `AdminDashboard` (the board, with `DayChart` / `StateBars` — see Charts) for every admin; `AdminsScreen` (who is an admin, removing the ones promoted in the app) for official accounts only |
 
 ## Tap guards
@@ -813,8 +813,8 @@ See `backend/docs/FRONTEND_DESIGN_BRIEF.md` for full API shapes. Key invariants:
   `useFriends` refetch over REST there. Connecting is the one instant the
   client knows it has a gap. Cost: one extra fetch per connect, including the
   silent token refresh every 15 minutes.
-- **Posts (Community)** — contract in `backend/docs/POSTS_PLAN.md`, where
-  decisions D1–D8 are argued. Text only (post 1000, comment 500). The author
+- **Posts (Community)** — rules and decisions D1–D8 argued in
+  `backend/docs/README.md` → Community (posts); routes in `backend/docs/API.md`. Text only (post 1000, comment 500). The author
   picks the audience per post, `friends` or `community`, and the composer
   starts on `friends` every time. No editing. Like and unlike are `PUT` /
   `DELETE` — idempotent, never a toggle. Any 404 on a post means *gone for

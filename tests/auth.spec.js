@@ -1,5 +1,5 @@
 /**
- * TESTING.md → "Auth / Onboarding"
+ * Auth / Onboarding
  *
  * The Register/Login submit buttons open a Google popup (services/api/auth.js →
  * fbLogin), which Google blocks inside automation. Those two steps are covered

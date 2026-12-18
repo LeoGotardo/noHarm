@@ -31,7 +31,7 @@ class Report:
     target_kind: Optional[str] = None
     # Not stored. True only on the answer to a filing that added evidence to
     # this reporter's already-open report about the same person instead of
-    # opening a second one (D8 in docs/POSTS_PLAN.md).
+    # opening a second one (D8 in docs/README.md → Community (posts)).
     appended: bool = False
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

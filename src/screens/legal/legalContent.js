@@ -23,7 +23,7 @@
  * `messageService.py`, `docker/backup-db.sh`, `docker/compose.host.yaml`. When
  * one of those changes, the sentence here that states it is now false.
  *
- * The posts and comments passages describe `backend/docs/POSTS_PLAN.md`
+ * The posts and comments passages describe `backend/docs/README.md` → Community (posts)
  * (visibility, blocking anyone, friend or not, author may delete comments, no
  * editing, 30-day hold on removed content, report evidence). They are only
  * true once that ships — this revision must not be released ahead of it.

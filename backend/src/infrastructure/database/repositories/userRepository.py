@@ -674,7 +674,7 @@ class UserRepository:
         `findExpiredDeleted` answers the same question by returning the ids;
         this one is for the board, which wants the number and nothing else.
         A non-zero value here means `purge-accounts` has stopped running —
-        the failure `docs/TODO.md` calls invisible from outside, because a
+        a failure invisible from outside, because a
         deleted account past its window answers "not found" either way.
         """
         try:

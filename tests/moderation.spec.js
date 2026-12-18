@@ -1,5 +1,5 @@
 /**
- * TESTING.md → "Moderation"
+ * Moderation
  *
  * What a moderator can do once a report exists: take it, decide it, and act on
  * the account. All of it is admin-only and none of it has a screen in the app,
@@ -8,7 +8,7 @@
  *
  * The login screen's copy for a suspended account cannot be reached from here:
  * it is behind the Google popup, which Google blocks under automation. That row
- * stays manual in TESTING.md.
+ * stays manual (README.md → Manual QA).
  */
 import { test, expect, openApp, tab } from "./helpers/fixtures.js";
 import {

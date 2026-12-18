@@ -1,5 +1,5 @@
 /**
- * TESTING.md → "Admin board"
+ * Admin board
  *
  * The board is gated by the same `ADMIN_USER_IDS` allowlist as the moderation
  * queue — one probe answers for both — and everything on it is a count or an

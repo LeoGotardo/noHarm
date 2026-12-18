@@ -22,8 +22,8 @@ from typing import Optional
 #
 # Every read path — the two feeds, a profile's posts, a single post, the check
 # in front of a like or a comment, the report that names a post — goes through
-# these, so "who can see this" is written once. Section 1 of
-# docs/POSTS_PLAN.md is the rule; this is it as a WHERE clause.
+# these, so "who can see this" is written once. "Who sees what" in
+# docs/README.md → Community (posts) is the rule; this is it as a WHERE clause.
 #
 # They run fine under the viewer's RLS context: tb_16 and tb_0 are readable by
 # anyone, and the only tb_2 rows these ask about are ones the viewer is part of.

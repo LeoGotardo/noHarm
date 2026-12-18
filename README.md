@@ -8,6 +8,8 @@ NoHarm is an addiction recovery tracker. The core loop: register → start a str
 - [Getting started](#getting-started)
   - [Environment variables](#environment-variables)
 - [Project structure](#project-structure)
+- [Testing](#testing)
+  - [Manual QA](#manual-qa)
 - [Backend](#backend)
 - [Mobile](#mobile)
   - [Building the Android APK](#building-the-android-apk)
@@ -32,7 +34,7 @@ npm run build     # production build → dist/
 npm run preview   # serve dist/ locally
 ```
 
-There is no lint script configured. `npm run test:e2e` runs the Playwright suite in `tests/` (needs the backend on `:8080`); `TESTING.md` is the manual QA checklist for every user-facing flow, with 🤖 marking what the suite already covers.
+There is no lint script configured. `npm run test:e2e` runs the Playwright suite in `tests/` (needs the backend on `:8080`); what it cannot cover is under [Testing](#testing).
 
 ### Environment variables
 
@@ -75,6 +77,116 @@ scripts/
 ```
 
 See `CLAUDE.md` for the full architecture breakdown and domain rules (streaks, friendship states, chat lifecycle, notification IDs), and `backend/docs/FRONTEND_DESIGN_BRIEF.md` for API shapes.
+
+## Testing
+
+```bash
+npm run test:e2e   # Playwright, against Vite on :5173 and the backend on :8080
+```
+
+Two projects: `chromium` at Pixel 7 size runs every spec, `desktop` (1440×900)
+re-runs the navigation, chat, friends and profile specs and adds
+`tests/desktop.spec.js`. The suite **deletes every account it made** before and
+after each run, with SQL. How it fakes the Google popup and what it assumes about
+the backend are in [`tests/README.md`](tests/README.md). The backend has its own
+suite: [`backend/docs/TESTING.md`](backend/docs/TESTING.md).
+
+The specs are the record of what is covered. When a user-facing flow is added or
+changed, it gets a spec. If it cannot, it gets a line below.
+
+### Manual QA
+
+What the suite cannot reach, grouped by the reason.
+
+**Behind the Google popup**, which Google blocks under automation:
+
+- Register and Login through the real popup, back to the splash or landing,
+  success into Home. Account creation and login over the API are covered.
+- After swapping Firebase credentials, one real login: `/auth/login` carries
+  `{idToken}` and answers 200. A token from the wrong project gets 401.
+- A suspended account's login reads "paused until <date>" and says where to
+  appeal.
+
+**Needs several sessions or browsers:**
+
+- *Log out of all devices* asks first, signs out here, and a second browser on
+  the same account gets 401 on its next request and lands on login. Its pushes
+  stop.
+- With three sessions open, a fourth signs in fine and the oldest tab's socket
+  drops (`session_replaced`). It reconnects when that tab is looked at again.
+- The blocked side of a block: the blocker drops out of their search, and the
+  old chat is read-only with neutral wording, never "you were blocked".
+
+**Needs a device or the installed app:**
+
+- Android back button: closes an open sheet, emoji picker or theme list first;
+  then does what the screen's back arrow does (pop, a report review releases its
+  claim, register/login back to the splash); on a tab root goes Home; on Home
+  or the splash sends the app to the background instead of closing it. With
+  the check-in modal or a moderation notice up, it does nothing.
+- The installed app opens on the splash, never on the landing page.
+- The 9 PM check-in reminder is scheduled while the master switch and its own
+  are on (Capacitor LocalNotifications).
+- Each notification switch, changed on a device, re-registers it with the new
+  push categories.
+- The app icon on a home screen and in the app switcher, light and dark. The
+  APK must ship NoHarm's icon, not Capacitor's default (see Mobile).
+
+**Needs real data:**
+
+- Moderation, on an `impersonation` or `inappropriate` report: the captured
+  picture and username drawn at a size a moderator can judge, with "Reset their
+  username" and "Remove their picture" above the ladder. Needs a real photo.
+- Under a username reset: the notice, then a screen that cannot be left until a
+  name is picked, with no tab bar, no side rail and no check-in modal.
+- Admin board: the Errors and Access tabs with real content (a fault and an SSH
+  login on the box), and the account list past one page (more than 25).
+- Re-accepting from the consent gate after a document version is bumped on a
+  live backend.
+
+**Not automated yet:**
+
+- Community has no spec (`tests/posts.spec.js` does not exist):
+  - the feed's Friends / Everyone tabs, coming back to the scope you left,
+    refreshed on every visit;
+  - the composer opens on Friends every time, Everyone shows the privacy hint,
+    the counter stops at 1000, and a failed post keeps its text;
+  - a like turns at once, two taps in one tick send one `PUT`, the count is the
+    server's once it answers, and a failure puts it back;
+  - a post's comments are oldest first, and a new comment raises the count on
+    the card behind it;
+  - deleting your post (asks first, takes its comments), your comment, and
+    someone else's comment on your post;
+  - reporting a post or comment sends its id, never its text, and "Added to
+    your earlier report" when the backend appends to an open one;
+  - blocking from a post works on a stranger and their posts and comments
+    vanish at once;
+  - a post deleted, removed or blocked while open closes with "This post isn't
+    available anymore", never an error page;
+  - the crisis link under the composer and the comments;
+  - the composer and the "…" menu sit above the tab bar (`BottomSheet portal`).
+- Declining a received friend request (asks first, from the list and the
+  profile), ignoring a conversation request (asks first), and blocking from a
+  post or comment (asks first).
+- Search marks someone you blocked "Blocked", with no Add.
+- A badge's `justUnlocked` state on Badge detail.
+- The browser's notification prompt (Settings → Enable notifications), and each
+  switch on its own: messages, friend requests, comments on my posts, check-in
+  reminder.
+- A WebSocket notification shows as an in-app banner, and tapping it navigates.
+- Privacy & data → export saves `noharm-my-data-<timestamp>.json` on the web.
+  The installed app has no download manager and shows the JSON to copy instead.
+- The official account: it sees Reports and the Admin board without being in
+  `ADMIN_USER_IDS`; *Make admin* on a profile asks first and the account sees
+  the moderation rows after its next sign-in; *Remove as admin* from the
+  profile or Settings → Administrators; that list shows each admin's source,
+  with Remove only on the ones promoted in the app; an admin who is not
+  official gets no *Make admin*, and the API answers 404.
+- `https://noharm.site/about` is still the "App home page" on the Google OAuth
+  consent screen.
+
+Not built: uploading a profile picture. There is no upload endpoint; the
+picture is the Google account's, refreshed at each sign-in.
 
 ## Backend
 

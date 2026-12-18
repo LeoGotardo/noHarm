@@ -25,6 +25,7 @@ Backend of the **NoHarm** application — a mobile app for addiction recovery su
   - [Required secrets (`.secrets.toml`)](#required-secrets-secretstoml)
   - [The legal settings, and why they are not constants](#the-legal-settings-and-why-they-are-not-constants)
 - [Row Level Security (RLS)](#row-level-security-rls)
+- [Community (posts)](#community-posts)
 - [Pagination](#pagination)
   - [Pagination with RLS](#pagination-with-rls)
 - [Getting Started](#getting-started)
@@ -55,7 +56,7 @@ no separate frontend pipeline.
 |---------------|----------------|
 | [`../../README.md`](../../README.md) | Frontend stack, project layout, env vars, and the Android APK build tutorial |
 | [`../../CLAUDE.md`](../../CLAUDE.md) | Frontend architecture, navigation model, theming, notification IDs, domain rules |
-| [`../../TESTING.md`](../../TESTING.md) | Manual QA checklist for every user-facing flow |
+| [`../../README.md#manual-qa`](../../README.md#manual-qa) | Manual QA: what the e2e suite cannot reach |
 | [`FRONTEND_DESIGN_BRIEF.md`](FRONTEND_DESIGN_BRIEF.md) | API shapes as the frontend consumes them |
 
 Two things this backend owes the frontend:
@@ -85,11 +86,9 @@ backend/
 │   ├── README.md               # This file
 │   ├── API.md                  # Every route (generated)
 │   ├── CONFIGURATION.md        # Every environment variable (generated)
-│   ├── TODO.md                 # Implementation status
 │   ├── TESTING.md              # Test suite guide
 │   ├── security.md             # Security guide, RLS (§12), business rules (§11)
 │   ├── operations.md           # Runbook of the live instance
-│   ├── POSTS_PLAN.md           # Design and contract of the Community tab
 │   ├── FRONTEND_DESIGN_BRIEF.md
 │   └── CLAUDE_DESIGN_PROMPT.md
 ├── infra/                      # Terraform for an ECS deployment — not provisioned
@@ -510,14 +509,148 @@ print(secrets.token_urlsafe(32))  # run three times for the three keys
 
 PostgreSQL RLS policies (migration `20260831_02` and the migrations that added
 each later table) are a floor under the service layer's own checks. The table
-of rules is in the root [`CLAUDE.md`](../CLAUDE.md), Row Level Security, and the
-reasoning, setup and troubleshooting in [`security.md`](security.md) §12. Two
-things to know before reading either:
+of roles and how to check them on the live box are in
+[`operations.md`](operations.md), Row Level Security, and the reasoning, setup
+and troubleshooting in [`security.md`](security.md) §12. Two things to know
+before reading either:
 
 - `tb_0` (users) is readable across accounts — search, public profiles and
   every enriched response need it. Only UPDATE/DELETE are owner-scoped.
 - With no context set, every policy passes. `getDbWithRLS` is what turns RLS on
   for a request; admin routes and jobs use `getDb` on purpose.
+
+---
+
+## Community (posts)
+
+Text-only posts with comments and likes: `postService.py`, `postRoutes.py`,
+tables `tb_16`–`tb_18` (migration `20261001_01`). Every route, with who may call
+it and its rate limit, is in [`API.md`](API.md); the shapes are
+`schemas/postSchemas.py`; the three settings (`POST_MAX_PER_DAY`,
+`COMMENT_MAX_PER_DAY`, `REMOVED_CONTENT_RETENTION_DAYS`) are in
+[`CONFIGURATION.md`](CONFIGURATION.md). What none of them can say is why, which
+is this section. How the app consumes it is in
+[`FRONTEND_DESIGN_BRIEF.md`](FRONTEND_DESIGN_BRIEF.md) §8b.
+
+### Decisions
+
+Code comments cite these by number.
+
+| # | Decision | Why |
+|---|----------|-----|
+| D1 | The author picks the audience per post: `community` (every signed-in account) or `friends` (accepted friends). The app's composer starts on `friends` every time | Not everyone in recovery wants to talk to strangers; the default is the safer one |
+| D2 | No anonymous posts | Anonymity plus comments from strangers is the worst case for moderation |
+| D3 | No editing; delete and post again | A post edited after it was liked or answered changes what the replies meant, and muddies the evidence in a report |
+| D4 | Community took Badges' tab; Badges is a screen pushed from Profile | Six tabs do not fit the 480px tab bar |
+| D5 | No author streak on a post | It is health data shown to strangers, and would need its own opt-in |
+| D6 | Comments notify the post's author; likes never notify anyone | A like counter that pushes notifications becomes an anxiety metric, the opposite of the app's tone |
+| D7 | A comment can be deleted by its author **and** by the post's author | The author controls their own conversation without waiting for moderation |
+| D8 | Reporting someone again while a report about them is open, from a post or comment, **appends** that item as evidence to the open report (`appended: true`) instead of answering 409. It creates no report, spends no quota and is not held back by the open-reports cap. Without a new post or comment it is still 409 | Otherwise the second offending post never reaches a moderator |
+
+### Who sees what
+
+Visibility is decided in the service, not by RLS (RLS on `tb_16`–`tb_18` only
+scopes writes). A post is visible to a viewer when **all** of these hold:
+
+1. it is `enabled` (not removed by a moderator);
+2. its author's account is `enabled`: deleted (inside the grace window),
+   banned, suspended or disabled authors vanish, with their comments and
+   likes leaving the counts;
+3. there is no block between viewer and author, in either direction;
+4. it is `community`, or the viewer is the author, or the two are accepted
+   friends.
+
+A comment follows its post, plus rules 2 and 3 applied to the comment's author.
+Liking or commenting requires seeing the post.
+
+**Invisible is 404 (`POST_NOT_FOUND` / `COMMENT_NOT_FOUND`), never 403**: a 403
+would confirm the post exists. The app reads any 404 on a post as "gone for
+this viewer" and drops it.
+
+`like_count` and `comment_count` are the same for every viewer: live rows from
+enabled accounts, counted in two grouped queries per page, never per row.
+
+Pages use a cursor (`base64(created_at|id)`, opaque to the client), not
+`page=`: the feed changes while it is scrolled, and with page numbers a new
+post on top pushes the last item of page 1 onto page 2.
+
+### Who may post
+
+An `enabled` account (403 `POSTER_NOT_ELIGIBLE`) with no pending `terms` or
+`privacy` consent (403 `CONSENT_REQUIRED`, with `details.pending`). The API
+cannot rely on the app's consent gate here: the current Terms are what allow a
+post to be shown to others. Health-data consent is **not** required; a post is
+not the tracker. Posts are 1–1000 characters and comments 1–500, trimmed and
+sanitised; whitespace only is 422. Per-account daily quotas in Redis are spent
+only after the row exists.
+
+### Deleting and removing
+
+- **The author deleting is a real delete**, cascading to comments and likes:
+  whoever deletes expects it gone. If it was reported, the copy is already in
+  the report's evidence.
+- **A moderator removing is `status = 3`**: gone for everyone, the author
+  included, restorable on appeal (`…/restore`), and purged by the
+  `purge-removed-content` job after `REMOVED_CONTENT_RETENTION_DAYS`. It writes
+  a `post_removed` / `comment_removed` notice carrying the start of the removed
+  text (`excerpt`), since without it the person cannot tell what was removed,
+  and it never names the reporter. A `self_harm` removal is allowed, unlike a
+  warning: taking a crisis post off a public feed can be right.
+- **Removing neither resolves the report nor sanctions the account.** Those are
+  three separate decisions.
+- A deleted account's posts vanish by rule 2 during the grace window, and the
+  purge removes them through `tb_0`'s cascades.
+
+### Blocking a stranger
+
+Community is the first place a stranger can reach you, and blocking used to
+exist only on a friendship row. `POST` / `DELETE /users/{userId}/block` creates
+or moves the `tb_2` row to `blocked`. `cl_2g blocked_by` records who blocked,
+and only that person can unblock. Before it existed, the blocked side could
+unblock itself over the API. Rows blocked before the column have it `NULL` and
+keep the old rule, which is why the legal text does not promise "only the
+blocker can undo". The blocked side gets no push.
+
+### Reporting a post or comment
+
+A report is still about a **person**; the post or comment is evidence, as the
+chat is. `postId` and `commentId` are mutually exclusive (400
+`REPORT_TARGET_AMBIGUOUS`) but either combines with `chatId`. They are ids,
+never text: the server copies the content itself. The target must be visible
+to the reporter (404) and written by the reported user (400
+`REPORT_TARGET_MISMATCH`). A comment is captured together with its post,
+because a comment without its context is half a conversation. Responses carry
+`target_kind` (`chat` · `post` · `comment` · null) so the queue shows where a
+report came from.
+
+### Realtime, push and export
+
+- The feed is not live: the app fetches it on every visit to the tab. The only
+  event is `post_comment`, to the post's author, never for their own comment.
+- Its push goes to the `community` category with the body "*username*
+  commented on your post", **never the comment's text**. The text would pass
+  through FCM/APNs, and the privacy policy declares that only for messages.
+- The data export includes the account's posts, comments and likes, removed
+  ones included while they still exist: as long as the data exists, the right
+  of access covers it.
+
+### Open
+
+- **Legal basis (for a lawyer).** The privacy policy rests posts on contract
+  performance (LGPD art. 7 V), as it does messages, and says the content and
+  audience are the holder's choice. A post about one's health is sensitive
+  data, and contract is not one of the bases in art. 11; the same holds for
+  messages. "Made manifestly public by the holder" (art. 7 §4) would cover
+  `community` posts only, never `friends`.
+- **No moderator screen to remove or restore.** The routes exist and are
+  tested; the app's `RemoveContentSheet` was never built, so today it is API
+  only.
+- **The app does not render removal notices as such.** `NoticeSheet` has no
+  copy for `post_removed` / `comment_removed`: it shows neither the `excerpt`
+  nor, on a `self_harm` removal, the crisis-resources link that
+  `noticeService.py` expects the app to add.
+- **No e2e spec.** `tests/posts.spec.js` does not exist; the root README's
+  Manual QA lists what to check by hand.
 
 ---
 
@@ -689,7 +822,6 @@ See `docs/security.md` for the complete security guide covering:
 |----------|-------------|
 | `docs/API.md` | **Every HTTP route** — method, path, who may call it, rate limit. Generated from the app (`scripts/gen_api_reference.py`) and checked by a unit test |
 | `docs/CONFIGURATION.md` | **Every environment variable** — required/optional, default, purpose. Generated from `config.py` (`scripts/gen_config_reference.py`) and checked by a unit test |
-| `docs/TODO.md` | Current implementation status |
 | `docs/TESTING.md` | Test suite guide — patterns, layout, how to run the integration suite |
 | `docs/security.md` | Security guide, audit checklist, RLS, pagination, and business rules |
 | `docs/operations.md` | Runbook of the live EC2 instance — access, cron jobs, deploy, migrations, backup/restore, accepted risks |

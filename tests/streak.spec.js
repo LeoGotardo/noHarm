@@ -1,4 +1,4 @@
-/** TESTING.md → "Home / Streak" */
+/** Home / Streak */
 import { test, expect, openApp } from "./helpers/fixtures.js";
 import {
   checkin,
