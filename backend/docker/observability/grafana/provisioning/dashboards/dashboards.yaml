@@ -1,0 +1,10 @@
+# The JSON files are the source: to change one, edit it in Grafana, export it
+# and replace the file. What is only saved in the UI is overwritten.
+apiVersion: 1
+
+providers:
+  - name: noharm
+    folder: NoHarm
+    type: file
+    options:
+      path: /etc/grafana/dashboards

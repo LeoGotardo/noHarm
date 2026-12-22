@@ -1,0 +1,128 @@
+// Local observability test (logging-plan.md). Logs from Docker to Loki, spans
+// from the API to Tempo.
+
+logging {
+  level = "warn"
+}
+
+// ── logs ────────────────────────────────────────────────────────────────────
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+  // Default 1m: that long with no logs after a container is recreated.
+  refresh_interval = "10s"
+}
+
+// The API and nginx only: theirs are the lines written through a privacy
+// filter. Postgres quotes the failing statement, values included.
+discovery.relabel "noharm" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/noharm-(backend|nginx)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+}
+
+loki.source.docker "noharm" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.noharm.output
+  forward_to = [loki.process.noharm.receiver]
+}
+
+loki.process "noharm" {
+  // What is not JSON did not pass the filter in core/logging.py: Alembic at
+  // boot, or a crash before the logging is configured. `docker logs` has it.
+  stage.drop {
+    expression          = "^[^{]"
+    drop_counter_reason = "not_json"
+  }
+
+  stage.json {
+    expressions = { level = "" }
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  // Two labels and no other (§3.4); the rest is read with `| json`.
+  stage.label_keep {
+    values = ["compose_service", "level"]
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// ── traces ──────────────────────────────────────────────────────────────────
+
+otelcol.receiver.otlp "api" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+
+  output {
+    traces = [otelcol.processor.filter.events.input]
+  }
+}
+
+// An `exception` event carries the message and the stack trace, which only
+// tb_14 may hold, encrypted (§6). No event of any kind goes through.
+otelcol.processor.filter "events" {
+  error_mode = "propagate"
+
+  traces {
+    spanevent = ["true"]
+  }
+
+  output {
+    traces = [otelcol.processor.transform.privacy.input]
+  }
+}
+
+// An allowlist, not a list of what to delete: the attribute names change
+// between versions of the semantic conventions, and a new one must not pass.
+otelcol.processor.transform "privacy" {
+  error_mode = "propagate"
+
+  trace_statements {
+    context    = "span"
+    statements = [
+      `keep_keys(span.attributes, ["http.route", "http.method", "http.request.method", "http.status_code", "http.response.status_code"])`,
+      // On an exception the SDK puts "Type: message" here too.
+      `set(span.status.message, "")`,
+    ]
+  }
+
+  output {
+    traces = [otelcol.processor.batch.tempo.input]
+  }
+}
+
+otelcol.processor.batch "tempo" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+
+    tls {
+      insecure = true
+    }
+  }
+}

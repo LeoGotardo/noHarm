@@ -1,15 +1,44 @@
 # Local observability test (logging-plan.md). Never deployed, and never with
 # compose.prod.yaml: it reads prod.env.
 #
-#   docker compose -f compose.yaml -f compose.observability.yaml up -d
+#   docker compose -f compose.yaml -f compose.observability.yaml up -d --build
 #
-# Every port is bound to 127.0.0.1.
+# Only what a person opens has a port, always on 127.0.0.1: nginx :8081,
+# Grafana :3000, Mailpit :8025, Prometheus :9090. Everything else, the API's
+# /metrics included, stays on the compose network.
+
+# compose.host.yaml's rotation, so the test keeps lines as long as production.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
+  app:
+    logging: *logging
+    environment:
+      - METRICS_PORT=9464
+      - PUSHGATEWAY_URL=pushgateway:9091
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4317
+
+  # Production's limits (compose.host.yaml), or the Redis alerts mean nothing.
+  redis:
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 96mb
+      - --maxmemory-policy
+      - noeviction
+
   # The API behind an nginx shaped like production's, so a request_id joins
   # the nginx line, the API lines and the response.
   nginx:
     image: nginx:1.31.6-alpine
     container_name: noharm-nginx
+    logging: *logging
     # nginx resolves `app` when it starts and refuses to start without it.
     depends_on:
       - app
@@ -18,3 +47,133 @@ services:
     volumes:
       - ./observability/nginx.local.conf:/etc/nginx/nginx.conf:ro
       - ./proxy_headers.conf:/etc/nginx/proxy_headers.conf:ro
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    logging: *logging
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    logging: *logging
+    command:
+      - --path.rootfs=/host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+
+  # Reads the host's cgroups and the Docker socket, which is root on this
+  # machine: acceptable in this test and nowhere else.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    logging: *logging
+    command:
+      - --docker_only=true
+      # Of the container labels, only the compose service becomes a metric label.
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service
+      - --housekeeping_interval=15s
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    logging: *logging
+    depends_on:
+      - postgres
+    command:
+      # The oldest open transaction, for the Stuck Transaction alert.
+      - --collector.long_running_transactions
+    environment:
+      # compose.yaml's own dev credentials.
+      DATA_SOURCE_NAME: postgresql://root:root@postgres:5432/noharm-db?sslmode=disable
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.100.0
+    logging: *logging
+    depends_on:
+      - redis
+    environment:
+      REDIS_ADDR: redis://redis:6379
+
+  # Probes /health through nginx (Site Down). Its built-in http_2xx is enough.
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.30.0
+    logging: *logging
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.5
+    logging: *logging
+
+  # Same warning as cadvisor about the Docker socket.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    logging: *logging
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+
+  loki:
+    image: grafana/loki:3.6.24
+    logging: *logging
+    command: -config.file=/etc/loki/loki.yaml
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki_data:/loki
+
+  # 2.10, still patched: 3.x replaced the ingester architecture and its config.
+  tempo:
+    image: grafana/tempo:2.10.11
+    logging: *logging
+    command: -config.file=/etc/tempo.yaml
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    logging: *logging
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # No login: loopback only, test data only.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+
+  # Catches every alert e-mail; nothing is ever delivered.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    logging: *logging
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  prometheus_data:
+  alloy_data:
+  loki_data:
+  tempo_data:
+  grafana_data:
