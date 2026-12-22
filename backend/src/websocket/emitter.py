@@ -19,6 +19,8 @@ from enum import Enum
 from typing import Any, Iterable, Optional
 from uuid import UUID
 
+from core import metrics
+
 logger = logging.getLogger(__name__)
 
 _loop: Optional[asyncio.AbstractEventLoop] = None
@@ -75,6 +77,7 @@ def toJsonSafe(value: Any, _depth: int = 0) -> Any:
 def _onDone(future) -> None:
     exc = future.exception()
     if exc:
+        metrics.wsEmitFailures.inc()
         logger.exception("websocket emit failed", exc_info=exc)
 
 
@@ -97,6 +100,7 @@ def _schedule(coro) -> None:
     loop = running or _loop
     if loop is None:
         coro.close()
+        metrics.wsEmitFailures.inc()
         logger.warning("no event loop bound — dropping websocket emit")
         return
 
@@ -131,6 +135,7 @@ def _publishOutOfProcess(event: str, data: Any, room: str) -> bool:
 
             _writeOnly = socketio.RedisManager(config.REDIS_URL, write_only=True)
         except Exception:
+            metrics.wsEmitFailures.inc()
             logger.exception("could not open a write-only socket manager")
             _writeOnly = None
 
@@ -141,6 +146,7 @@ def _publishOutOfProcess(event: str, data: Any, room: str) -> bool:
         _writeOnly.emit(event, data, room=room)
         return True
     except Exception:
+        metrics.wsEmitFailures.inc()
         logger.exception("write-only emit of '%s' failed", event)
         return False
 
@@ -161,6 +167,7 @@ def emit(event: str, data: Any, room: str, skipSid: Optional[str] = None) -> Non
 
         _schedule(sio.emit(event, payload, room=room, skip_sid=skipSid))
     except Exception:
+        metrics.wsEmitFailures.inc()
         logger.exception("failed to schedule '%s' emit to a room", event)
 
 
@@ -277,6 +284,7 @@ def notifyFriendship(event: str, actorId: Any, targetId: Any) -> None:
     try:
         _schedule(_friendshipEmit(event, actor, target))
     except Exception:
+        metrics.wsEmitFailures.inc()
         logger.exception("failed to schedule '%s' emit to a user", event)
 
 

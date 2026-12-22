@@ -1,5 +1,6 @@
 from infrastructure.database.repositories.errorLogRepository import ErrorLogRepository
 from domain.entities.errorLog import ErrorLog
+from core import metrics
 from core.database import Database, database
 from core.logging import fingerprint
 from websocket.emitter import notifyAdmins
@@ -49,6 +50,7 @@ class ErrorLogService:
         userId: Optional[str] = None,
     ) -> None:
         """Record one occurrence. Never raises, never blocks the response."""
+        metrics.errors.labels(kind, type(exc).__name__).inc()
         try:
             entry = ErrorLog(
                 kind=kind,

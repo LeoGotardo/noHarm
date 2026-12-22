@@ -25,7 +25,7 @@ def test_a_category_filters_on_its_column(query):
     sendPushToUser("uid-1", "New message", "hi", category="messages")
 
     q.filter.assert_called_once()
-    sendPush.assert_called_once_with(["tok-1"], "New message", "hi")
+    sendPush.assert_called_once_with(["tok-1"], "New message", "hi", "messages")
 
 
 def test_no_category_goes_to_every_enabled_device(query):
@@ -35,7 +35,7 @@ def test_no_category_goes_to_every_enabled_device(query):
     sendPushToUser("uid-1", "Badge unlocked!", "You earned 7 days")
 
     q.filter.assert_not_called()
-    sendPush.assert_called_once_with(["tok-1"], "Badge unlocked!", "You earned 7 days")
+    sendPush.assert_called_once_with(["tok-1"], "Badge unlocked!", "You earned 7 days", "badges")
 
 
 def test_an_unknown_category_is_refused():

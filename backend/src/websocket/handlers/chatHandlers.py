@@ -16,6 +16,7 @@ Server → Client:
 
 import socketio
 
+from core import metrics
 from core.database import database
 from api.dependencies.database import _DbProxy
 from infrastructure.database.rlsContext import RLSContext
@@ -80,6 +81,7 @@ def register(sio: socketio.AsyncServer) -> None:
         content: str | None = data.get("content")
 
         if not chatId or not content:
+            metrics.messagesRejected.labels("INVALID_DATA").inc()
             await _err(sid, "INVALID_DATA", "chatId and content required")
             return
 

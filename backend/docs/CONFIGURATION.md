@@ -72,7 +72,7 @@ there for the full reasoning.
 | `RATE_LIMIT_BLOCK_SECONDS` | optional | integer | `60` | Global IP floor. Per-route slowapi limits are the real ceilings. |
 | `RATE_LIMIT_MAX_BLOCK_SECONDS` | optional | integer | `900` | Global IP floor. Per-route slowapi limits are the real ceilings. |
 
-## Read outside config.py (11)
+## Read outside config.py (14)
 
 | Variable | Read by | What it is |
 |---|---|---|
@@ -83,7 +83,10 @@ there for the full reasoning.
 | `DATABASE_PORT` | entrypoint.sh | Port used when the entrypoint composes `DATABASE_URL` from parts. Default 5432. |
 | `DATABASE_SSLMODE` | entrypoint.sh | Appended to the composed database URLs as `sslmode=` when set (RDS). |
 | `FIREBASE_AUTH_EMULATOR_HOST` | firebase-admin, entrypoint.sh | **Test and dev only.** Makes firebase-admin skip ID-token signature checks — anyone can authenticate as anyone. The production entrypoint refuses to start with it set. |
+| `METRICS_PORT` | core/metrics.py | Port for the Prometheus `/metrics`, apart from the API's. Unset, nothing listens. Never publish it. Set only by `docker/compose.observability.yaml`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | core/tracing.py | OTLP/gRPC endpoint for traces. Unset, tracing stays off. Set only by `docker/compose.observability.yaml`. |
 | `PUBLIC_HOSTNAMES` | entrypoint.sh | Comma-separated host names nginx answers on :443 (and redirects from :80); any other `Host` gets 444. Unset answers every host. Only with `TLS_MODE=container`. |
+| `PUSHGATEWAY_URL` | jobs/__init__.py | Prometheus Pushgateway (`host:port`) each job reports a success to. Unset, nothing is pushed. Set only by `docker/compose.observability.yaml`. |
 | `RUN_MIGRATIONS` | entrypoint.sh | `true` runs `alembic upgrade head` before serving. Default `false`: migrations are a separate step (`<image> migrate`) so several instances never race the same upgrade. |
 | `TLS_MODE` | entrypoint.sh | `alb` (default: plain :80 behind a load balancer) or `container` (nginx terminates TLS; the live instance). Picks the nginx server template. |
 | `TRUSTED_PROXY_CIDRS` | entrypoint.sh | Required with `TLS_MODE=alb`: the CIDRs allowed to set `X-Forwarded-For` (the VPC range). Anything wider hands the header back to the caller. |

@@ -23,6 +23,7 @@ import logging
 
 import redis.asyncio as aioredis
 
+from core import metrics
 from core.config import config
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ async def add(userId: str, sid: str) -> None:
         await _redis.sadd(key, sid)  # type: ignore[misc]
         await _redis.expire(key, _TTL_SECONDS)
     except Exception:
+        metrics.redisErrors.labels("presence").inc()
         logger.exception("could not record presence")
 
 
@@ -52,6 +54,7 @@ async def remove(userId: str, sid: str) -> None:
     try:
         await _redis.srem(_key(userId), sid)  # type: ignore[misc]
     except Exception:
+        metrics.redisErrors.labels("presence").inc()
         logger.exception("could not clear presence")
 
 
@@ -59,6 +62,7 @@ async def isOnline(userId: str) -> bool:
     try:
         return bool(await _redis.exists(_key(userId)))
     except Exception:
+        metrics.redisErrors.labels("presence").inc()
         logger.exception("could not read presence")
         return False
 
@@ -75,5 +79,6 @@ async def onlineAmong(userIds: list[str]) -> set[str]:
         results = await pipe.execute()
         return {userId for userId, online in zip(ids, results) if online}
     except Exception:
+        metrics.redisErrors.labels("presence").inc()
         logger.exception("could not read presence for %d users", len(ids))
         return set()

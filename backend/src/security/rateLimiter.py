@@ -28,9 +28,19 @@ from typing import Any, Optional, cast
 import redis
 import redis.asyncio as aioredis
 
+from core import metrics
 from core.config import config
+from core.logging import getLogger
+from core.requestContext import currentRoute
 
 logger = logging.getLogger(__name__)
+log = getLogger()
+
+
+def rateLimited(limit: str) -> None:
+    """Count and log one refusal. `limit` is one of core.logEvents.RATE_LIMITS."""
+    metrics.rateLimitExceeded.labels(limit).inc()
+    log.info("RATE_LIMIT_EXCEEDED", route=currentRoute(), limit=limit)
 
 
 # ── shared clients ────────────────────────────────────────────────────────────
@@ -258,12 +268,14 @@ class IpRateLimiter:
                 _member(),
             )
         except Exception:
+            metrics.redisErrors.labels("ip_limit").inc()
             logger.exception("rate limit store unreachable — allowing the request")
             return True, None, 0
 
         if int(allowed) == 1:
             return True, None, 0
 
+        rateLimited("ip")
         retryAfter = max(1, int(retryAfter))
         return False, f"IP blocked. Try again in {retryAfter}s", retryAfter
 
@@ -277,6 +289,7 @@ class IpRateLimiter:
                 f"{self._PREFIX}strikes:{ip}",
             )
         except Exception:
+            metrics.redisErrors.labels("ip_limit").inc()
             logger.exception("could not reset rate limit state")
 
 
@@ -340,12 +353,14 @@ class LoginRateLimiter:
                 _member(),
             )
         except Exception:
+            metrics.redisErrors.labels("login_limit").inc()
             logger.exception("login limit store unreachable — allowing the attempt")
             return True, None
 
         if int(allowed) == 1:
             return True, None
 
+        rateLimited("login")
         return False, (
             f"Account locked after {self._MAX_ATTEMPTS} attempts. "
             f"Try again in {max(1, int(retryAfter))}s"
@@ -363,6 +378,7 @@ class LoginRateLimiter:
         try:
             self._redis.delete(f"{self._PREFIX}attempts:{username}")
         except Exception:
+            metrics.redisErrors.labels("login_limit").inc()
             logger.exception("could not clear login attempts")
 
 
@@ -380,6 +396,7 @@ class LoginRateLimiter:
             self._redis.zremrangebyscore(key, 0, cutoff)
             used = cast(int, self._redis.zcard(key))
         except Exception:
+            metrics.redisErrors.labels("login_limit").inc()
             logger.exception("could not read login attempts")
             return self._MAX_ATTEMPTS
 
@@ -465,12 +482,14 @@ class ReportQuotaLimiter:
         except Exception:
             # Same posture as every other limiter here: a store that blinks must
             # not stop people reporting harassment.
+            metrics.redisErrors.labels("quota").inc()
             logger.exception("report quota store unreachable — allowing the report")
             return True, None
 
         if int(allowed) == 1:
             return True, None
 
+        rateLimited("report")
         window = "hour" if scope == "short" else "day"
         limit = self._shortMax if scope == "short" else self._longMax
 
@@ -496,6 +515,7 @@ class ReportQuotaLimiter:
         except Exception:
             # The report is already filed. Losing the accounting for it is worth
             # less than raising over it.
+            metrics.redisErrors.labels("quota").inc()
             logger.exception("could not record report quota")
 
     def remaining(self, reporterId: str) -> tuple[int, int]:
@@ -510,6 +530,7 @@ class ReportQuotaLimiter:
                 self._redis.zremrangebyscore(key, 0, now - windowMs)
                 used = cast(int, self._redis.zcard(key))
             except Exception:
+                metrics.redisErrors.labels("quota").inc()
                 logger.exception("could not read report quota")
                 used = 0
             out.append(max(0, maximum - int(used)))
@@ -588,12 +609,14 @@ class ContentQuotaLimiter:
                 str(self._max),
             )
         except Exception:
+            metrics.redisErrors.labels("quota").inc()
             logger.exception("%s quota store unreachable — allowing the request", self._kind)
             return True, 0
 
         if int(allowed) == 1:
             return True, 0
 
+        rateLimited(self._kind)
         return False, max(1, int(retryAfter))
 
     def spend(self, userId: str) -> None:
@@ -609,4 +632,5 @@ class ContentQuotaLimiter:
                 _member(),
             )
         except Exception:
+            metrics.redisErrors.labels("quota").inc()
             logger.exception("could not record %s quota", self._kind)

@@ -35,6 +35,7 @@ from typing import Optional
 
 import redis
 
+from core import metrics
 from core.config import config
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,7 @@ class SuspiciousTraffic:
             except Exception:
                 # No counter is a missing panel. A failed connection here must
                 # never be a failed request.
+                metrics.redisErrors.labels("suspicious").inc()
                 logger.warning("suspicious traffic counter unavailable", exc_info=True)
                 self._redis = None
 
@@ -95,6 +97,7 @@ class SuspiciousTraffic:
             pipe.expire(key, config.SUSPICIOUS_WINDOW_SECONDS)
             pipe.execute()
         except Exception:
+            metrics.redisErrors.labels("suspicious").inc()
             logger.warning("could not record suspicious traffic", exc_info=True)
 
     def flagged(self) -> list[dict]:
@@ -154,5 +157,6 @@ class SuspiciousTraffic:
             flagged.sort(key=lambda entry: sum(entry["counts"].values()), reverse=True)
             return flagged
         except Exception:
+            metrics.redisErrors.labels("suspicious").inc()
             logger.warning("could not read suspicious traffic", exc_info=True)
             return []

@@ -3,7 +3,9 @@ from functools import wraps
 
 import redis.asyncio as aioredis
 
+from core import metrics
 from core.config import config
+from security.rateLimiter import rateLimited
 
 _redis: aioredis.Redis = aioredis.from_url(config.REDIS_URL, decode_responses=True)
 
@@ -74,6 +76,9 @@ def wsLimit(maxCalls: int, windowSeconds: int):
             if count == 1:
                 await _redis.expire(key, windowSeconds)
             if count > maxCalls:
+                rateLimited("socket")
+                if handler.__name__ == "sendMessage":
+                    metrics.messagesRejected.labels("RATE_LIMITED").inc()
                 await sio.emit(
                     "ws_error",
                     {"code": "RATE_LIMITED", "message": "Too many requests, slow down."},

@@ -14,9 +14,23 @@ Never declare a field that identifies a person or carries content: no user id
 per-item metadata (logging-plan.md, §3.2).
 """
 
-_SOCKET_EVENTS = frozenset({
+SOCKET_EVENTS = frozenset({
     "join_chat", "leave_chat", "send_message", "mark_read", "typing", "get_online_status",
 })
+
+# Shared with the labels in core/metrics.py: a line and its counter name the
+# same thing by the same word.
+WS_REFUSALS = frozenset({"missing_token", "invalid_token", "account_unavailable", "other"})
+
+# The errorCodes authService answers a sign-in, a registration or a restore with.
+LOGIN_REFUSALS = frozenset({
+    "INVALID_TOKEN", "AUTH_UNAVAILABLE", "ACCOUNT_NOT_FOUND", "ACCOUNT_BANNED", "ACCOUNT_SUSPENDED",
+    "ACCOUNT_BLOCKED", "ACCOUNT_DELETED", "ACCOUNT_NOT_DELETED", "ACCOUNT_PENDING_DELETION", "UNDERAGE",
+    "INVALID_BIRTH_DATE", "CONSENT_REQUIRED", "EMAIL_REQUIRED", "INVALID_USERNAME", "CONFLICT",
+})
+
+# `route` is slowapi's per-route limit, `socket` the one on socket events.
+RATE_LIMITS = frozenset({"ip", "route", "login", "report", "post", "comment", "socket"})
 
 _FAULT = {"exception_type": str, "fingerprint": str}
 
@@ -29,22 +43,21 @@ EVENTS: dict[str, dict[str, object]] = {
     "UNHANDLED_EXCEPTION": {"method": str, "route": str, "status_code": int, **_FAULT},
 
     # ── Authentication and security (§4.2) ──────────────────────────────────
-    "AUDIT_RECORDED": {"audit_type": int, "outcome": str},
-    "LOGIN_REFUSED": {"reason": str},
-    "RATE_LIMIT_EXCEEDED": {"route": str, "limit": str},
-    "FIREBASE_AUTH_ERROR": {"error_code": str, "duration_ms": float},
+    "AUDIT_RECORDED": {"audit_type": int, "outcome": frozenset({"recorded", "failed"})},
+    "LOGIN_REFUSED": {"reason": LOGIN_REFUSALS | {"other"}},
+    "RATE_LIMIT_EXCEEDED": {"route": str, "limit": RATE_LIMITS},
 
     # ── Database (§4.3) ─────────────────────────────────────────────────────
-    "DB_ERROR": {"sqlstate": str, **_FAULT},
+    "DB_ERROR": {"sqlstate": str, "exception_type": str},
     "DB_POOL_EXHAUSTED": {"pool_size": int, "checked_out": int},
     "SLOW_QUERY": {"duration_ms": float, "route": str, "statement_hash": str},
 
     # ── WebSocket (§4.4); connection_id is a base field ─────────────────────
     "WS_CONNECTED": {},
-    "WS_REFUSED": {"reason": frozenset({"missing_token", "invalid_token", "account_unavailable", "other"})},
+    "WS_REFUSED": {"reason": WS_REFUSALS},
     "WS_DISCONNECTED": {"duration_s": float},
     "WS_SESSION_REPLACED": {},
-    "WS_HANDLER_ERROR": {"socket_event": _SOCKET_EVENTS, **_FAULT},
+    "WS_HANDLER_ERROR": {"socket_event": SOCKET_EVENTS, **_FAULT},
 
     # ── External services (§4.5) ────────────────────────────────────────────
     "EXTERNAL_CALL_FAILED": {

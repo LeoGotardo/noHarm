@@ -1,10 +1,23 @@
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Optional
 
 import redis
 
 from security.encryption import Encryption
+from core import metrics
 from core.config import config
+
+
+@contextmanager
+def _counted():
+    """Count a Redis failure and let it through: here it has to be an error,
+    never a token taken for one that was not revoked."""
+    try:
+        yield
+    except redis.RedisError:
+        metrics.redisErrors.labels("blacklist").inc()
+        raise
 
 
 class TokenBlacklist:
@@ -28,11 +41,13 @@ class TokenBlacklist:
             expiresAt = expiresAt.replace(tzinfo=timezone.utc)
         ttl = int((expiresAt - datetime.now(timezone.utc)).total_seconds())
         if ttl > 0:
-            self._redis.setex(self._PREFIX + hashedJti, ttl, "1")
+            with _counted():
+                self._redis.setex(self._PREFIX + hashedJti, ttl, "1")
 
     def isBlacklisted(self, jti: str) -> bool:
         hashedJti = self._hash(jti)
-        return self._redis.exists(self._PREFIX + hashedJti) == 1
+        with _counted():
+            return self._redis.exists(self._PREFIX + hashedJti) == 1
 
     # ── every token of one account ────────────────────────────────────────────
     #
@@ -52,12 +67,14 @@ class TokenBlacklist:
         cannot be told apart, and refusing it is the safe side.
         """
         cutoff = int(datetime.now(timezone.utc).timestamp()) + 1
-        self._redis.setex(self._CUTOFF_PREFIX + Encryption.digest(str(userId)), ttlSeconds, str(cutoff))
+        with _counted():
+            self._redis.setex(self._CUTOFF_PREFIX + Encryption.digest(str(userId)), ttlSeconds, str(cutoff))
         return cutoff
 
     def revokedBefore(self, userId: str) -> Optional[int]:
         """The cutoff set by `revokeAllFor`, or None."""
-        raw = self._redis.get(self._CUTOFF_PREFIX + Encryption.digest(str(userId)))
+        with _counted():
+            raw = self._redis.get(self._CUTOFF_PREFIX + Encryption.digest(str(userId)))
         try:
             return int(raw) if raw is not None else None
         except (TypeError, ValueError):

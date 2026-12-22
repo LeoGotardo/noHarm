@@ -1,10 +1,10 @@
 import logging
 
-from core.logging import getLogger
+from core import metrics
+from infrastructure.external.externalCall import errorCode, externalCall
 from infrastructure.external.firebaseApp import getFirebaseApp
 
 logger = logging.getLogger(__name__)
-log = getLogger()
 
 
 # The push categories a user can switch off, each the name of a column on
@@ -33,7 +33,7 @@ def sendPushToUser(user_id: str, title: str, body: str, category: str | None = N
             query = query.filter(getattr(NotificationModel, category).is_(True))
         devices = query.all()
         tokens = [d.device_fcm for d in devices]
-        sendPush(tokens, title, body)
+        sendPush(tokens, title, body, category or "badges")
     except Exception:
         # Neither the user id nor the message: the message of a query error
         # carries its parameters.
@@ -42,13 +42,15 @@ def sendPushToUser(user_id: str, title: str, body: str, category: str | None = N
         db.close()
 
 
-def sendPush(tokens: list[str], title: str, body: str) -> None:
+def sendPush(tokens: list[str], title: str, body: str, category: str = "badges") -> None:
     if not tokens:
+        metrics.pushSends.labels(category, "no_device").inc()
         return
 
     app = getFirebaseApp()
     if app is None:
         logger.debug("FCM not configured — skipping push")
+        metrics.pushSends.labels(category, "failed").inc(len(tokens))
         return
 
     try:
@@ -58,8 +60,18 @@ def sendPush(tokens: list[str], title: str, body: str) -> None:
             notification=messaging.Notification(title=title, body=body),
             tokens=tokens,
         )
-        response = messaging.send_each_for_multicast(message)
-        if response.failure_count:
-            logger.warning(f"FCM: {response.failure_count}/{len(tokens)} tokens failed")
-    except Exception as e:
-        log.error("EXTERNAL_CALL_FAILED", service="fcm", error_code=type(e).__name__)
+        with externalCall("fcm"):
+            response = messaging.send_each_for_multicast(message)
+    except Exception:
+        metrics.pushSends.labels(category, "failed").inc(len(tokens))  # externalCall logged it
+        return
+
+    metrics.pushSends.labels(category, "sent").inc(response.success_count)
+    if response.failure_count:
+        metrics.pushSends.labels(category, "failed").inc(response.failure_count)
+        for result in response.responses:
+            if isinstance(result.exception, (messaging.UnregisteredError, messaging.SenderIdMismatchError)):
+                metrics.pushInvalidTokens.inc()
+            elif result.exception is not None:
+                metrics.externalFailures.labels("fcm", errorCode(result.exception)).inc()
+        logger.warning(f"FCM: {response.failure_count}/{len(tokens)} tokens failed")

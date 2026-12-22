@@ -11,12 +11,18 @@ from security.rateLimiter import LoginRateLimiter
 from security.sanitizer import Sanitizer
 from security.firebaseIdentity import verifyIdToken
 from exceptions.baseExceptions import NoHarmException
+from core import metrics
 from core.config import config
+from core.logEvents import LOGIN_REFUSALS
+from core.logging import getLogger
 from core.database import Database
 
 import re
+from functools import wraps
 from datetime import date, datetime, timedelta, timezone
 from core.auditTypes import AuditType
+
+log = getLogger()
 
 _USERNAME_RE = re.compile(r'^[a-zA-Z0-9_-]{3,50}$')
 
@@ -37,6 +43,29 @@ def _ageOn(birthDate: date, today: date) -> int:
 _blacklist = TokenBlacklist()
 _jwtHandler = JwtHandler(_blacklist)
 _loginLimiter = LoginRateLimiter()
+
+
+def _countSignIn(method):
+    """Count how a sign-in, registration or restore ended, and log a refusal.
+
+    The reason is the errorCode the client gets; the account is only in the
+    audit table.
+    """
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        try:
+            tokens = method(*args, **kwargs)
+        except NoHarmException as e:
+            if e.statusCode == 429:
+                metrics.logins.labels("locked_out").inc()  # logged as RATE_LIMIT_EXCEEDED
+            else:
+                reason = metrics.known(e.errorCode, LOGIN_REFUSALS)
+                metrics.logins.labels(reason).inc()
+                log.info("LOGIN_REFUSED", reason=reason)
+            raise
+        metrics.logins.labels("success").inc()
+        return tokens
+    return wrapper
 
 
 class AuthService:
@@ -224,6 +253,7 @@ class AuthService:
 
     # ── register ──────────────────────────────────────────────────────────────
 
+    @_countSignIn
     def register(self, request: AuthRegisterRequest) -> dict:
         """Create a new user account from a verified Firebase identity.
 
@@ -354,6 +384,7 @@ class AuthService:
 
     # ── login ─────────────────────────────────────────────────────────────────
 
+    @_countSignIn
     def login(self, request: AuthLoginRequest) -> dict:
         """Authenticate via Firebase identity and issue token pair.
 
@@ -435,6 +466,7 @@ class AuthService:
 
     # ── reactivate ────────────────────────────────────────────────────────────
 
+    @_countSignIn
     def reactivate(self, idToken: str) -> dict:
         """Undo a deletion that is still inside its grace window (§1.4).
 
@@ -528,6 +560,7 @@ class AuthService:
         try:
             user = self.userRepository.findById(userId)
         except NoHarmException:
+            metrics.refreshes.labels("unavailable").inc()
             raise NoHarmException(
                 statusCode=401,
                 errorCode="INVALID_TOKEN",
@@ -545,12 +578,14 @@ class AuthService:
             config.STATUS_CODES.get("blocked"),
             config.STATUS_CODES.get("deleted"),
         }:
+            metrics.refreshes.labels("unavailable").inc()
             raise NoHarmException(
                 statusCode=403,
                 errorCode="ACCOUNT_UNAVAILABLE",
                 message="Account is not active."
             )
 
+        metrics.refreshes.labels("success").inc()
         return {
             "accessToken": _jwtHandler.createAccessToken(userId),
             "refreshToken": _jwtHandler.createRefreshToken(userId),

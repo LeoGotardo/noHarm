@@ -11,6 +11,7 @@ from infrastructure.database.repositories.postCommentRepository import PostComme
 from infrastructure.database.models.auditLogsModel import AuditLogsModel
 from domain.services.consentService import ConsentService, REQUIRED_DOCUMENTS
 from security.suspiciousTraffic import SuspiciousTraffic
+from core import metrics
 from core.config import config
 from core.database import Database
 
@@ -261,6 +262,7 @@ class AdminService:
         except Exception:
             # A cache that cannot be read is a cache miss, never an error. The
             # board's numbers live in Postgres; Redis only saves a round trip.
+            metrics.redisErrors.labels("cache").inc()
             logger.warning("admin overview cache unreadable", exc_info=True)
             return None
 
@@ -270,4 +272,5 @@ class AdminService:
         try:
             self._redis.setex(f"{_CACHE_KEY}:{period}", _CACHE_SECONDS, json.dumps(data))
         except Exception:
+            metrics.redisErrors.labels("cache").inc()
             logger.warning("admin overview cache unwritable", exc_info=True)

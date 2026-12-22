@@ -29,6 +29,7 @@ import logging
 from typing import NamedTuple
 
 from exceptions.baseExceptions import NoHarmException
+from infrastructure.external.externalCall import externalCall
 from infrastructure.external.firebaseApp import getFirebaseApp, isEmulated
 
 logger = logging.getLogger(__name__)
@@ -91,11 +92,12 @@ def verifyIdToken(idToken: str) -> FirebaseIdentity:
     try:
         from firebase_admin import auth as firebaseAuth
 
-        claims = firebaseAuth.verify_id_token(
-            idToken,
-            app=app,
-            clock_skew_seconds=_CLOCK_SKEW_SECONDS,
-        )
+        with externalCall("firebase_auth", refusals=(ValueError, firebaseAuth.InvalidIdTokenError)):
+            claims = firebaseAuth.verify_id_token(
+                idToken,
+                app=app,
+                clock_skew_seconds=_CLOCK_SKEW_SECONDS,
+            )
     except Exception as e:
         # Includes InvalidIdTokenError, ExpiredIdTokenError and
         # CertificateFetchError. The last one is a Google outage rather than a

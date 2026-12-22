@@ -28,17 +28,20 @@ from urllib.parse import parse_qs
 from socketio.exceptions import ConnectionRefusedError
 
 from api.dependencies.auth import jwtHandler, getAccountStatus
+from core import metrics
 from core.config import config
 from websocket import presence
 from websocket.rateLimiter import WsConnectionLimiter
 from core.logging import getLogger
-from core.logEvents import EVENTS
+from core.logEvents import SOCKET_EVENTS, WS_REFUSALS
 
 logger = logging.getLogger(__name__)
 log = getLogger()
 
-_HANDLED = EVENTS["WS_HANDLER_ERROR"]["socket_event"]
-_REFUSALS = EVENTS["WS_REFUSED"]["reason"]
+# Sockets past WS_CONNECTED, and those being closed to make room for a newer one.
+_live: set[str] = set()
+_replaced: set[str] = set()
+metrics.wsActive.set_function(lambda: len(_live))
 
 _REJECTED_STATUSES = {
     config.STATUS_CODES["deleted"],
@@ -83,21 +86,29 @@ class _Server(socketio.AsyncServer):
 
     async def _trigger_event(self, event, namespace, *args):
         with bound_contextvars(connection_id=args[0]):
+            started = time.perf_counter()
             try:
                 return await super()._trigger_event(event, namespace, *args)
             except ConnectionRefusedError as exc:
-                reason = exc.args[0] if exc.args and exc.args[0] in _REFUSALS else "other"
+                reason = metrics.known(exc.args[0] if exc.args else None, WS_REFUSALS)
+                metrics.wsConnects.labels(reason).inc()
                 log.info("WS_REFUSED", reason=reason)
                 raise
             except Exception as exc:
-                if event not in _HANDLED:
+                if event not in SOCKET_EVENTS:
                     raise
                 from domain.services.errorLogService import recordFault
 
+                metrics.wsHandlerErrors.labels(event).inc()
                 fp = recordFault(exc, kind="ws", method="WS", path=event, statusCode=500)
                 log.error("WS_HANDLER_ERROR", socket_event=event,
                           exception_type=type(exc).__name__, fingerprint=fp)
                 return None
+            finally:
+                # A client may emit any name; only ours become a label.
+                if event in SOCKET_EVENTS:
+                    metrics.wsEvents.labels(event).inc()
+                    metrics.wsEventDuration.labels(event).observe(time.perf_counter() - started)
 
 
 sio = _Server(
@@ -148,21 +159,32 @@ async def connect(sid: str, environ: dict, auth: dict | None):
     # told why before it is dropped, so it does not mistake it for a failure.
     for oldSid in await _connectionLimiter.admit(userId, sid):
         log.info("WS_SESSION_REPLACED", connection_id=oldSid)
+        _replaced.add(oldSid)
         try:
             await sio.emit("session_replaced", {}, to=oldSid)
             await sio.disconnect(oldSid)
         except Exception:
             logger.warning("could not evict a socket", exc_info=True)
+        finally:
+            # disconnect() has awaited the handler below by now.
+            _replaced.discard(oldSid)
 
+    _live.add(sid)
+    metrics.wsConnects.labels("accepted").inc()
     log.info("WS_CONNECTED")
 
 
 @sio.event
-async def disconnect(sid: str):
+async def disconnect(sid: str, reason: str | None = None):
+    _live.discard(sid)
+    closed = "session_replaced" if sid in _replaced else (reason or "").replace(" ", "_")
+    metrics.wsDisconnects.labels(metrics.known(closed, metrics.DISCONNECT_REASONS)).inc()
     session = await sio.get_session(sid)
     userId: str | None = session.get("userId")
     if "connectedAt" in session:
-        log.info("WS_DISCONNECTED", duration_s=round(time.monotonic() - session["connectedAt"], 1))
+        duration = time.monotonic() - session["connectedAt"]
+        metrics.wsConnectionDuration.observe(duration)
+        log.info("WS_DISCONNECTED", duration_s=round(duration, 1))
     if userId:
         await _connectionLimiter.onDisconnect(userId, sid)
         await presence.remove(userId, sid)

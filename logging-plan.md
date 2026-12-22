@@ -413,7 +413,6 @@ stdout recebe só o que serve para operar, sem identificar ninguém.
 | `AUDIT_RECORDED` | `audit_type`, `outcome` | Um único hook em `AuditLogsRepository.create`, por onde passam as escritas de auditoria dos 11 services. Só para os tipos listados abaixo |
 | `LOGIN_REFUSED` | `reason` (`ACCOUNT_SUSPENDED`, `ACCOUNT_BANNED`, `ACCOUNT_PENDING_DELETION`, `UNDERAGE`, `TOKEN_INVALID`…) | Detalha o `LOGIN_FAILURE` (tipo 2) sem a conta |
 | `RATE_LIMIT_EXCEEDED` | `route`, `limit` | |
-| `FIREBASE_AUTH_ERROR` | `error_code`, `duration_ms` | |
 
 Tipos que emitem `AUDIT_RECORDED`: 1, 2, 5, 6, 9, 10, 11, 12, 16, 17, 18, 19 e 20
 (autenticação, sanções, moderação e administração).
@@ -709,8 +708,8 @@ só entra se fizer falta.
 - **Rotas fora do trace:** `/health`, `/ws/` (o Socket.IO é montado dentro do
   FastAPI, e cada polling viraria um span) e as rotas de recuperação da §4.1,
   por `excluded_urls`. Confirmar em teste que nenhum span delas chega ao Tempo.
-- **Atributos apagados no Alloy** (`otelcol.processor.attributes`), antes do
-  Tempo: o caminho real e a query (`url.path`, `url.full`, `url.query`,
+- **Atributos apagados no Alloy** (por lista do que fica,
+  `otelcol.processor.transform`; ver a Fase 3), antes do Tempo: o caminho real e a query (`url.path`, `url.full`, `url.query`,
   `http.target`, `http.url`), o cliente (`client.address`, `net.peer.ip`,
   `http.client_ip`) e o `user_agent.original`. Ficam `http.route` (o template),
   o método e o status. Os nomes mudam entre versões das convenções semânticas,
@@ -720,7 +719,7 @@ só entra se fizer falta.
   por fora, grava então no span um evento `exception` com `exception.message` e
   `exception.stacktrace`, e mensagens do psycopg2 trazem valores
   (`Key (...)=(...)`). O processador de atributos não toca eventos, então um
-  `otelcol.processor.transform` apaga esses eventos antes do Tempo. Sem isso o
+  `otelcol.processor.filter` apaga esses eventos antes do Tempo. Sem isso o
   traceback, que só pode existir cifrado em `tb_14` (§3.2), chegaria ao Tempo em
   claro. Confirmar o relançamento na versão fixada do Starlette.
 - O `trace_id` entra na linha de log (§3.1). Um *derived field* no datasource do
@@ -786,7 +785,7 @@ contagens discretas em colunas, não em linha.
 | `backend/docker/proxy_headers.conf` | `X-Request-ID`. É o mesmo arquivo de produção, e a mudança é inofensiva lá |
 | `backend/docker/compose.observability.yaml` | Novo: nginx, Prometheus, exporters, Pushgateway, Alloy, Loki, Tempo, Grafana e Mailpit; `environment` e `logging` do `app`; `command` do Redis |
 | `backend/docker/observability/` | Novo: `nginx.local.conf`, `prometheus.yml`, `alloy/config.alloy`, `loki.yaml`, `tempo.yaml`, provisionamento do Grafana (datasources, dashboards, regras, contact point SMTP → Mailpit) |
-| `backend/pyproject.toml`, `uv.lock` | `prometheus-client`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp`, `opentelemetry-instrumentation-fastapi` (Fase 4; o `structlog` já está) |
+| `backend/pyproject.toml`, `uv.lock` | `prometheus-client`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-grpc` (Fase 4; o `structlog` já está) |
 | `backend/tests/conftest.py` | `core.logging.STRICT = True` |
 | `backend/tests/unit/test_logging_privacy.py` | Testes da Fase 1 |
 | `backend/tests/unit/test_metrics.py` | Catálogo de labels e ausência de ids no `/metrics` |
@@ -937,7 +936,7 @@ Feita na `feat/logging`. O que saiu diferente do roteiro abaixo:
   dia for para produção, decidir entre a decisão 7 e a §3.2.
 - Ficaram para fases seguintes, declarados no catálogo mas sem emissão:
   `AUDIT_RECORDED`, `LOGIN_REFUSED`, `RATE_LIMIT_EXCEEDED`,
-  `FIREBASE_AUTH_ERROR`, `DB_ERROR`, `DB_POOL_EXHAUSTED`, `SLOW_QUERY` e
+  `DB_ERROR`, `DB_POOL_EXHAUSTED`, `SLOW_QUERY` e
   `EXTERNAL_TIMEOUT`.
 
 Roteiro original:
@@ -977,7 +976,7 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
 
 **Resultado:** toda saída da API e dos jobs é JSON filtrado, ainda sem overlay.
 
-## Fase 2: nginx e correlação (passos 1 a 3 em 2026-12-18; o 4 pendente)
+## Fase 2: nginx e correlação (concluída em 2026-12-22)
 
 - `nginx:1.31.6-alpine`, `container_name: noharm-nginx`; `nginx -t` passa, e
   o `docker compose config` das duas files junta os quatro serviços.
@@ -986,8 +985,9 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
   resposta, a linha do nginx e a da API trazem o mesmo id; um id forjado pelo
   cliente é trocado; nenhuma linha tem caminho, query nem IP completo; o
   `/health` não gera linha.
-- O passo 4 precisa do stack dev com banco, e o `.secrets.toml` local não
-  existe mais.
+- Passo 4 em 2026-12-22: `navigation.spec.js` e `realtime.spec.js` rodados com
+  `VITE_DEV_BACKEND_ORIGIN=http://localhost:8081`. 19 de 19 passam, com 19
+  websockets aceitos (101) no log do nginx.
 
 
 1. `compose.observability.yaml` com o primeiro serviço, o nginx
@@ -1002,7 +1002,28 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
 4. Subir o app com `VITE_DEV_BACKEND_ORIGIN=http://localhost:8081` e conferir que
    a navegação e o socket passam pelo nginx.
 
-## Fase 3: stack de observabilidade
+## Fase 3: stack de observabilidade (concluída em 2026-12-22)
+
+O overlay sobe inteiro. Todos os alvos do Prometheus ficam `up`, menos `api`,
+que só responde depois da Fase 4. O que saiu diferente do roteiro abaixo:
+
+- **Só `app` e nginx vão ao Loki**, e só as linhas JSON. O Postgres cita no log
+  o statement que falhou, com os valores; e uma linha do `app` que não é JSON
+  (Alembic, ou uma queda antes do `configureLogging`) não passou pelo filtro.
+  As duas continuam no `docker logs`.
+- **Os spans passam por uma lista do que fica**, e não do que sai, já nesta
+  fase: `http.route`, método e status. Um atributo renomeado por uma versão
+  nova das convenções não passa. Todo evento de span é descartado, e a
+  mensagem do status é apagada, porque o SDK também põe ali o texto da
+  exceção. Conferido com um span sintético cheio de valores proibidos.
+- **Tempo 2.10**, não 3.x: a 3 trocou a arquitetura e a configuração.
+- `discovery.docker` com `refresh_interval` de 10 s. No padrão (1 min), os logs
+  de um container recriado demoram até um minuto para aparecer.
+- O Loki não cria `service_name` nem o nível detectado, para os labels serem só
+  os dois da §3.4.
+- O Prometheus também tem porta (`127.0.0.1:9090`), e o Grafana abre sem login.
+- O postgres exporter liga `--collector.long_running_transactions`, para o
+  alerta Stuck Transaction.
 
 1. Acrescentar ao overlay, com tags fixas (nunca `latest`): Prometheus, node
    exporter, cAdvisor, postgres exporter, redis exporter, blackbox exporter,
@@ -1019,7 +1040,31 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
 6. Subir com `docker compose -f compose.yaml -f compose.observability.yaml up`,
    de `backend/docker/`.
 
-## Fase 4: métricas e traces da aplicação
+## Fase 4: métricas e traces da aplicação (concluída em 2026-12-22)
+
+Os 7 alvos do Prometheus ficam `up` e os 8 dashboards leem dados. O que saiu
+diferente do roteiro abaixo:
+
+- **Sem `opentelemetry-instrumentation-fastapi`.** O FastAPI 0.143 gera os spans
+  sozinho, e liga isso por padrão quando existe um provider: rotas de
+  recuperação incluídas, e com logs que levam mensagem e stack trace da exceção.
+  Por isso `core/tracing.py` nomeia cada opção e exclui essas rotas.
+- **`FIREBASE_AUTH_ERROR` saiu do catálogo**: `EXTERNAL_CALL_FAILED` com
+  `service="firebase_auth"` já diz o mesmo.
+- **`DB_ERROR` é `warning` e não tem `fingerprint`.** Sai do engine, porque os
+  repositórios trocam o erro do driver antes de qualquer handler, e uma
+  violação de unicidade muitas vezes é só um 409.
+- **`too_many_connections` não existe** em `ws_connects_total`: a quarta conexão
+  derruba a mais antiga. Entrou `missing_token`.
+- `rate_limit_exceeded_total` ganhou `route` (slowapi) e `socket`;
+  `auth_refresh_total` ganhou `unavailable`; `push_sends_total` ganhou a
+  categoria `badges`. O logout também verifica o refresh token, então um logout
+  com token inválido conta como refresh `invalid`.
+- **O app é criado sem `debug`.** Em dev, o Starlette respondia o 500 sozinho,
+  e a linha, o `tb_14` e a métrica não aconteciam.
+- O pool instrumentado muda o nome do logger do SQLAlchemy, que passava a
+  escrever o DSN em `DEBUG`; o logger fica em `WARNING`.
+
 
 1. `prometheus-client` e os pacotes do OpenTelemetry com `uv add`, versões
    fixas, e `docker compose build app`: as dependências vão na imagem, e o
@@ -1062,21 +1107,21 @@ Testes (`tests/unit/test_logging_privacy.py`), capturando o stdout:
       o `pip-audit` do CI passa (PR #83).
 - [x] `grep -rn basicConfig backend/src` só encontra `core/logging.py` (e só
       em comentário; um teste garante).
-- [ ] `pytest tests/unit/test_logging_privacy.py tests/unit/test_metrics.py`
+- [x] `pytest tests/unit/test_logging_privacy.py tests/unit/test_metrics.py`
       passa.
-- [ ] Uma requisição pelo nginx traz `X-Request-ID`, e esse id aparece numa
+- [x] Uma requisição pelo nginx traz `X-Request-ID`, e esse id aparece numa
       linha do nginx e numa da API (Fase 2).
-- [ ] Um 500 forçado tem `request_id` e `trace_id` no log, o trace no Tempo e o
+- [x] Um 500 forçado tem `request_id` e `trace_id` no log, o trace no Tempo e o
       mesmo `fingerprint` em `tb_14`.
-- [ ] A linha do nginx não tem caminho, query, user agent, referer nem IP completo.
+- [x] A linha do nginx não tem caminho, query, user agent, referer nem IP completo.
 - [ ] Uma amostra de 1 hora no Loki não tem e-mail, token, UUID de usuário nem IP
       completo.
-- [ ] O Loki só tem os labels `compose_service` e `level`.
-- [ ] Os spans no Tempo só levam o template da rota e nenhum evento
+- [x] O Loki só tem os labels `compose_service` e `level`.
+- [x] Os spans no Tempo só levam o template da rota e nenhum evento
       `exception`, e nenhuma rota de recuperação tem span.
 - [ ] Um check-in bem-sucedido, lento ou recusado com 429 não gera nenhuma linha
       de log nem span; só entra nas métricas.
-- [ ] O `/metrics` não tem UUID nem label fora do catálogo, e não está
+- [x] O `/metrics` não tem UUID nem label fora do catálogo, e não está
       publicado em `localhost`.
 - [ ] Cada regra da §10 entregou um e-mail no Mailpit (forçada).
 - [ ] O app sobe, e a suíte e2e passa, sem o overlay.

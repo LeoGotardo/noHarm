@@ -9,12 +9,16 @@ from security.sanitizer import Sanitizer
 from exceptions.baseExceptions import NoHarmException
 from infrastructure.external import fcmService
 from websocket import emitter
+from core import metrics
 from core.config import config
+from core.requestContext import inHttpRequest
 from core.roles import isOfficial
 from infrastructure.database.repositories.userRepository import UserRepository
 from core.database import Database
 from typing import Optional, overload
 
+import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -22,6 +26,19 @@ from uuid import UUID
 
 # Shared by the REST schema and the socket path, which has no schema at all.
 MAX_MESSAGE_LENGTH = 2000
+
+
+@contextmanager
+def _countRefusal():
+    try:
+        yield
+    except NoHarmException as e:
+        if e.statusCode < 500:
+            # A repository's 404 carries no errorCode of its own.
+            code = "NOT_FOUND" if e.statusCode == 404 else e.errorCode
+            metrics.messagesRejected.labels(metrics.known(code, metrics.MESSAGE_REFUSALS)).inc()
+        raise
+
 
 class MessageService:
     def __init__(self, db):
@@ -87,6 +104,16 @@ class MessageService:
           is the check both paths share
         - status = unread, sendAt = now
         """
+        started = time.perf_counter()
+        with _countRefusal():
+            created = self._send(chatId, senderId, content)
+        transport = "rest" if inHttpRequest() else "socket"
+        metrics.messagesSent.labels(transport).inc()
+        metrics.messageLength.observe(len(content))
+        metrics.messageDuration.labels(transport).observe(time.perf_counter() - started)
+        return created
+
+    def _send(self, chatId: UUID, senderId: str, content: str) -> Message:
         if not isinstance(content, str):
             raise NoHarmException(
                 statusCode=400,
@@ -168,7 +195,8 @@ class MessageService:
         — which enforces that they are accepted friends — then delegates to sendMessage,
         which auto-activates the freshly created pending chat and persists the message.
         """
-        chat = ChatService(self.database).getOrCreate(senderId, recipientId)
+        with _countRefusal():
+            chat = ChatService(self.database).getOrCreate(senderId, recipientId)
         return self.sendMessage(chat.id, senderId, content)
 
     # ── broadcast (official accounts only) ───────────────────────────────────
@@ -217,6 +245,7 @@ class MessageService:
                     send_at=datetime.now(timezone.utc),
                     recived_at=None
                 ))
+                metrics.messagesSent.labels("rest").inc()
                 emitter.notifyNewMessage(created, [officialId, str(recipientId)])
                 fcmService.sendPushToUser(str(recipientId), "NoHarm", sanitised[:200], category="messages")
                 sent += 1

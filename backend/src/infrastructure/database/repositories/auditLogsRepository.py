@@ -1,4 +1,6 @@
+from core.auditTypes import AuditType
 from core.errorUtils import excLocation
+from core.logging import getLogger
 from infrastructure.database.models.auditLogsModel import AuditLogsModel
 from exceptions.baseExceptions import NoHarmException
 from domain.entities.auditLogs import AuditLogs
@@ -8,6 +10,19 @@ from core.database import Database
 
 from datetime import datetime
 from typing import Optional
+
+
+log = getLogger()
+
+# The types that also leave a log line (logging-plan.md, §4.2). An allowlist: a
+# relapse, a badge, a health consent, an export or a block between two people is
+# kept in the table only, because its time alone says something about someone.
+_LOGGED = frozenset({
+    AuditType.LOGIN_SUCCESS, AuditType.LOGIN_FAILURE, AuditType.ACCOUNT_STATUS,
+    AuditType.TOKEN_REVOKED, AuditType.ADMIN_ACTION, AuditType.REPORT, AuditType.EVIDENCE_READ,
+    AuditType.NOTICE, AuditType.BOARD_READ, AuditType.CONTENT_REMOVED, AuditType.CONTENT_RESTORED,
+    AuditType.ADMIN_GRANTED, AuditType.ADMIN_REVOKED,
+})
 
 
 class AuditLogsRepository:
@@ -176,9 +191,15 @@ class AuditLogsRepository:
             )
             self.session.add(auditLogsModel)
             self.session.commit()
+            if AuditLogs.type in _LOGGED:
+                log.info("AUDIT_RECORDED", audit_type=int(AuditLogs.type), outcome="recorded")
             return AuditLogs
         except Exception as e:
             self.session.rollback()
+            # The services swallow this failure so the action still succeeds,
+            # which left a missing audit row with no trace anywhere.
+            if AuditLogs.type in _LOGGED:
+                log.warning("AUDIT_RECORDED", audit_type=int(AuditLogs.type), outcome="failed")
             if isinstance(e, NoHarmException):
                 raise e
             raise NoHarmException(statusCode=500, message=f'{type(e).__name__}: {e} in {excLocation()}')

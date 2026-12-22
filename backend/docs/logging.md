@@ -109,7 +109,43 @@ where each one is written today.
 | `UNHANDLED_EXCEPTION` | `main.py`'s 5xx handlers (`_fault`) |
 | `WS_CONNECTED`, `WS_DISCONNECTED`, `WS_SESSION_REPLACED` | `websocket/socketManager.py` |
 | `WS_REFUSED`, `WS_HANDLER_ERROR` | `socketManager._Server._trigger_event` |
-| `EXTERNAL_CALL_FAILED` | `infrastructure/external/fcmService.py` (`service="fcm"`) |
+| `EXTERNAL_CALL_FAILED`, `EXTERNAL_TIMEOUT` | `infrastructure/external/externalCall.py`, around Firebase Auth and FCM; a refused ID token is an answer, not a failure |
+| `LOGIN_REFUSED` | `domain/services/authService.py`: sign-in, registration and restore, with the `errorCode` the client got |
+| `RATE_LIMIT_EXCEEDED` | `security/rateLimiter.py` (`rateLimited`), for every limiter including slowapi's and the socket's |
+| `AUDIT_RECORDED` | `AuditLogsRepository.create`, operational types only (`_LOGGED`); `outcome="failed"` is an audit row that was lost |
+| `SLOW_QUERY`, `DB_ERROR`, `DB_POOL_EXHAUSTED` | `core/dbMetrics.py`, hooked on the engine. `DB_ERROR` is a warning: a unique violation is often how a 409 is found |
 | `JOB_STARTED`, `JOB_COMPLETED`, `JOB_FAILED` | `jobs.runJob` |
 | `LOG_SCHEMA_VIOLATION` | the filter itself |
-| `AUDIT_RECORDED`, `LOGIN_REFUSED`, `RATE_LIMIT_EXCEEDED`, `FIREBASE_AUTH_ERROR`, `DB_ERROR`, `DB_POOL_EXHAUSTED`, `SLOW_QUERY`, `EXTERNAL_TIMEOUT` | declared, not written yet (later phases of the plan) |
+
+## Metrics
+
+`src/core/metrics.py` is the catalog: every metric, its labels, and the closed
+set each label draws from. A label never holds an id, a hash of one, an
+address, a real path or any string a client chooses; `metrics.known()` turns
+what is not declared into `other`. `tests/unit/test_metrics.py` guards it.
+
+- **`/metrics` is not a route.** It listens on `METRICS_PORT`, apart from the
+  API's port, because nginx forwards all of `/api/`. Unset, nothing listens.
+- Recovery routes are counted like any other: a counter is not about one
+  request.
+- Jobs push to `PUSHGATEWAY_URL`, and only a success (`jobs._pushSuccess`).
+- `MeasuredPool` keeps its own logger at `WARNING`: SQLAlchemy names a pool's
+  logger after its class, and at `DEBUG` it writes the DSN.
+
+## Traces
+
+`src/core/tracing.py`, on only with `OTEL_EXPORTER_OTLP_ENDPOINT`. FastAPI
+traces itself, with no instrumentation package, **and by default** as soon as a
+tracer provider exists, so `FastAPI(telemetry=…)` always names every option.
+Recovery routes, `/health` and `/ws/` get no span; an incoming `traceparent` is
+ignored. What a span must not keep is dropped by Alloy before Tempo.
+
+The app is created without `debug`: with it, Starlette answers an unhandled
+exception itself and the line, the `tb_14` row and the metric never happen.
+
+## Dashboards
+
+`docker/observability/grafana/dashboards/*.json`, loaded from the files. Bring
+the stack up from `docker/` with
+`docker compose -f compose.yaml -f compose.observability.yaml up -d --build`;
+Grafana is on `localhost:3000`.

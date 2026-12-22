@@ -124,12 +124,9 @@ class Config:
 
             self.IS_DEV: bool = self.EXEC_MODE.lower() in ("dev", "development")
 
-            # DEBUG outside dev is refused, not merely discouraged. Starlette's
-            # ServerErrorMiddleware checks `debug` *before* the catch-all
-            # handler in main.py, so DEBUG=true serves a full traceback to any
-            # client that triggers a 500 — and run.py would start uvicorn with
-            # reload on. One wrong line in prod.env should stop the deploy,
-            # not quietly change what production answers.
+            # DEBUG outside dev is refused, not merely discouraged: run.py would
+            # bind every interface. One wrong line in prod.env should stop the
+            # deploy, not quietly change how production listens.
             if self.DEBUG and not self.IS_DEV:
                 raise ValueError(
                     f"DEBUG=true is only allowed with EXEC_MODE=dev (got EXEC_MODE={self.EXEC_MODE!r})"

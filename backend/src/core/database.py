@@ -2,6 +2,7 @@ from exceptions.databaseExceptions import NoEngineException, NoSessionException
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy import create_engine
 from core.config import config
+from core.dbMetrics import MeasuredPool, instrument
 from typing import Generator
 
 # Registers every model with SQLAlchemy. The package imports every model — the
@@ -44,10 +45,13 @@ class Database:
         # SQLAlchemy 2.x requires "postgresql://", not "postgres://"
         dbUrl = config.DATABASE_URL.replace("postgres://", "postgresql://", 1)
         
-        return create_engine(
+        engine = create_engine(
             dbUrl,
             pool_pre_ping=True,
+            poolclass=MeasuredPool,
         )
+        instrument(engine)
+        return engine
 
 
     def _setupSession(self):

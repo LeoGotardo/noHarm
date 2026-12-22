@@ -7,6 +7,7 @@ from typing import Optional
 import jwt
 
 from security.tokenBlacklist import TokenBlacklist
+from core import metrics
 from core.config import config
 
 class JwtHandler:
@@ -123,23 +124,32 @@ class JwtHandler:
                 }
             )
         except jwt.ExpiredSignatureError:
-            return None
+            return self._reject(tokenType, "expired")
         except jwt.InvalidTokenError:
-            return None
+            return self._reject(tokenType, "invalid")
 
         if not self._hasValidType(payload, tokenType):
-            return None
+            return self._reject(tokenType, "invalid")
 
         if self._blacklist.isBlacklisted(payload["jti"]):
-            return None
+            return self._reject(tokenType, "revoked")
 
         # "Log out everywhere": every token issued before the cutoff is dead,
         # including the ones this server never saw again since issuing them.
         cutoff = self._blacklist.revokedBefore(payload["sub"])
         if cutoff is not None and int(payload["iat"]) < cutoff:
-            return None
+            return self._reject(tokenType, "revoked")
 
         return payload
+
+    def _reject(self, tokenType: str, reason: str) -> None:
+        # A refused refresh token counts as a failed refresh. Logout verifies
+        # one too, which is rare enough not to matter.
+        if tokenType == self._ACCESS_TYPE:
+            metrics.tokensRejected.labels(reason).inc()
+        else:
+            metrics.refreshes.labels("revoked" if reason == "revoked" else "invalid").inc()
+        return None
 
     def revokeAllForUser(self, userId: str) -> None:
         """Refuse every access and refresh token `userId` holds, on every device."""

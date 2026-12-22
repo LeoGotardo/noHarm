@@ -31,6 +31,9 @@ OUTSIDE = {
     "DATABASE_HOST_UNPOOLED": ("entrypoint.sh", "Host for the composed `DATABASE_URL_UNPOOLED` (migrations), when it differs from `DATABASE_HOST` (a pooler in front). Defaults to `DATABASE_HOST`."),
     "FIREBASE_AUTH_EMULATOR_HOST": ("firebase-admin, entrypoint.sh", "**Test and dev only.** Makes firebase-admin skip ID-token signature checks — anyone can authenticate as anyone. The production entrypoint refuses to start with it set."),
     "DATABASE_ENCRYPTION_KEY_OLD": ("jobs/rotateEncryptionKey.py", "Only for `rotate-encryption-key`: the key being rotated away from. See `operations.md`, \"Rotating the column encryption key\"."),
+    "METRICS_PORT": ("core/metrics.py", "Port for the Prometheus `/metrics`, apart from the API's. Unset, nothing listens. Never publish it. Set only by `docker/compose.observability.yaml`."),
+    "PUSHGATEWAY_URL": ("jobs/__init__.py", "Prometheus Pushgateway (`host:port`) each job reports a success to. Unset, nothing is pushed. Set only by `docker/compose.observability.yaml`."),
+    "OTEL_EXPORTER_OTLP_ENDPOINT": ("core/tracing.py", "OTLP/gRPC endpoint for traces. Unset, tracing stays off. Set only by `docker/compose.observability.yaml`."),
 }
 
 # Settings config.py reads without a comment above them.

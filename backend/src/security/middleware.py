@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
+from core import metrics
 from security.clientIp import extractClientIp, isTrustedProxy
 from security.rateLimiter import IpRateLimiter
 from security.suspiciousTraffic import SuspiciousTraffic, classify
@@ -93,6 +94,7 @@ class SuspiciousTrafficMiddleware(BaseHTTPMiddleware):
         try:
             kind = classify(response.status_code, request.url.path)
             if kind is not None:
+                metrics.suspiciousFlags.labels(kind).inc()
                 _suspicious.record(extractClientIp(request), kind)
         except Exception:
             # A counter is never a reason to change what the caller receives.

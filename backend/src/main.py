@@ -18,7 +18,9 @@ from core.logging import configureLogging, getLogger
 # reads TRUSTED_PROXIES), and a line written before this goes out unfiltered.
 configureLogging("api", level=logging.DEBUG if config.DEBUG else logging.INFO)
 
+from core import metrics
 from core.database import database
+from core.tracing import telemetryConfig
 from api.dependencies.database import _DbProxy
 from domain.services.errorLogService import ErrorLogService, recordFault
 from core.requestContext import RequestContextMiddleware, routeOf
@@ -28,6 +30,7 @@ from security.middleware import (
     SuspiciousTrafficMiddleware,
 )
 from security.limiter import limiter
+from security.rateLimiter import rateLimited
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -59,12 +62,15 @@ log = getLogger()
 app = FastAPI(
     title="NoHarm API",
     version="1.0.0",
-    debug=config.DEBUG
+    # No `debug`: with it Starlette answers an unhandled exception itself and
+    # genericExceptionHandler never runs, so no log line, tb_14 row or metric.
+    telemetry=telemetryConfig(),  # type: ignore[arg-type]
 )
 
 
 @app.on_event("startup")
 async def _announceStart():
+    metrics.serve(app.version)
     log.info("APP_STARTED", version=app.version)
 
 
@@ -98,6 +104,7 @@ async def _reportDegradedLimiter():
     if reason is None:
         return
 
+    metrics.rateLimiterDegraded.set(1)
     exc = RateLimiterDegraded(
         f"per-route rate limits fell back to in-memory storage: {type(reason).__name__}: {reason}"
     )
@@ -131,7 +138,13 @@ app.add_middleware(SecurityHeadersMiddleware)
 # gets — including the ones the exception handlers produce.
 app.add_middleware(SuspiciousTrafficMiddleware)
 
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
+
+def _routeLimitExceeded(request: Request, exc: RateLimitExceeded):
+    rateLimited("route")
+    return _rate_limit_exceeded_handler(request, exc)
+
+
+app.add_exception_handler(RateLimitExceeded, _routeLimitExceeded)  # type: ignore[arg-type]
 
 app.add_middleware(
     CORSMiddleware,

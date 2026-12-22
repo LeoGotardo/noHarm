@@ -197,7 +197,7 @@ def _base(_logger, _method, ed):
     for key, value in _static.items():
         ed.setdefault(key, value)
     try:
-        from opentelemetry import trace  # an SDK only exists under the observability overlay
+        from opentelemetry import trace  # no valid span unless core/tracing.py turned it on
         context = trace.get_current_span().get_span_context()
         if context.is_valid:
             ed.setdefault("trace_id", format(context.trace_id, "032x"))
